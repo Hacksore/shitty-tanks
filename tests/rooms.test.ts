@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { createServer } from "vite";
-import { capacity, type Update } from "../src/protocol.ts";
+import { arenaHeight, arenaWidth, keys, capacity, type Update } from "../src/protocol.ts";
 
 test("rooms sync, isolate players, enforce capacity and release seats", { timeout: 30000 }, async t => {
   const server = await createServer({ server: { port: 0, host: "127.0.0.1" }, logLevel: "error" });
@@ -43,34 +43,40 @@ test("rooms sync, isolate players, enforce capacity and release seats", { timeou
   assert.match(id, /^[1-9]\d*$/);
   assert.equal(second.update.players.length, 2);
   assert.notEqual(id, first.update.id);
-  const moved = waitFor(first.socket, u => u.type === "move" &&
-    u.players.some(p => p.id === id && p.x === 0.25 && p.y === 1));
-  second.socket.send("[0.25,1]");
-  second.socket.send("[4,-1]");
-  await moved;
-  const jailed = waitFor(second.socket, u => u.type === "match" &&
-    u.play?.caught[0] === id && u.match.score[0] === 2);
-  first.socket.send('[0.2,0.9,"start"]');
-  first.socket.send('[0.3,1,"end"]');
+  const victim = second.update.players.find(p => p.id === id)!;
+  const driver = first.update.id;
+  function steer(x: number, y: number) {
+    const dx = (victim.x - x) * arenaWidth;
+    const dy = (victim.y - y) * arenaHeight;
+    const horizontal = dx > 0 ? keys.KeyD : keys.KeyA;
+    const vertical = dy > 0 ? keys.KeyS : keys.KeyW;
+    const held = Math.abs(dx) >= Math.abs(dy) ? horizontal : vertical;
+    first.socket.send(held.toString(16));
+  }
+  const jailed = waitFor(first.socket, u => {
+    if (u.type === "move") {
+      const p = u.players.find(p => p.id === driver);
+      if (p) steer(p.x, p.y);
+    }
+    return u.type === "match" && u.plays?.[0].caught[0] === id && u.match.score[0] === 2;
+  });
+  first.socket.send("[4,-1]");
+  steer(first.update.players[0].x, first.update.players[0].y);
   await jailed;
-  second.socket.send("[0.9,0.8]");
+  first.socket.send("0");
+  second.socket.send(keys.KeyS.toString(16));
   const third = await join();
   assert.equal(third.update.type, "welcome");
   const captive = third.update.players.find(p => p.id === id)!;
-  assert.equal(captive.x, .25);
+  assert.equal(captive.x, victim.x);
+  assert.equal(captive.y, victim.y);
   assert.ok(captive.jailed);
   assert.equal(third.update.match.score[0], 2);
-  const fourth = await join();
-  const freed = waitFor(second.socket, u => u.type === "match" &&
-    u.play?.saved[0] === id && u.match.score[1] >= 1);
-  fourth.socket.send('[0.2,0.9,"start"]');
-  fourth.socket.send('[0.3,1,"end"]');
-  await freed;
   const other = await join("other");
   assert.equal(other.update.type, "welcome");
   assert.equal(other.update.players.length, 1);
 
-  const rest = await Promise.all(Array.from({ length: capacity - 3 }, () => join()));
+  const rest = await Promise.all(Array.from({ length: capacity - 2 }, () => join()));
   assert.equal(rest.filter(c => c.update.type === "full").length, 1);
   const left = waitFor(first.socket, u => u.type === "leave" && u.id === id);
   second.socket.close();

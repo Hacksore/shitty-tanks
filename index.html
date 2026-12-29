@@ -15,7 +15,6 @@
   body::before { content: ""; position: fixed; inset: 84px 20px 90px;
     border: 1px solid #8899af20; border-radius: 12px; }
   body::after { content: ""; position: fixed; inset: 85px 50% 91px auto; border-left: 1px dashed #899cbc30; }
-  html.active:not(.compare) { cursor: none; }
   html:not(.connected) .game { visibility: hidden; }
   [data-team="0"] { color: var(--volt); --mark: "■ "; }
   [data-team="1"] { color: var(--ember); --mark: "▲ "; }
@@ -62,11 +61,26 @@
   .tag.shield::before { background: none; border-radius: 50%; border-style: dashed; }
   .tag.jailed::after { top: 30px; }
   .tag.jailed.up::after { top: -48px; }
-  .rect { position: fixed; box-sizing: border-box; border: 2px solid;
-    background: color-mix(in srgb, currentColor 14%, transparent); }
-  .rect[data-team="1"] { border-style: dashed; }
-  .rect.invalid { color: #ffb1c5; background: repeating-linear-gradient(135deg, #ffb1c51f 0 3px, transparent 3px 10px); }
-  .rect.invalid::after { content: "! TOO BIG"; white-space: nowrap; padding: 5px; display: inline-block; background: #090c12; }
+  .burst { position: fixed; z-index: 6; pointer-events: none; }
+  .burst::before, .burst::after { content: ""; position: absolute; inset: -25px;
+    border-radius: 50%; animation: blast .62s ease-out both; }
+  .burst::before { background: radial-gradient(white 12%, #ffeb86 30%, #ff7529 52%, transparent 72%);
+    filter: drop-shadow(0 0 12px #ff9033); animation-duration: .36s; }
+  .burst::after { border: 2px solid; box-shadow: 0 0 14px currentColor, inset 0 0 12px currentColor; }
+  .burst i { position: absolute; left: -10px; top: -2px; width: 20px; height: 4px; border-radius: 4px;
+    background: currentColor; box-shadow: 0 0 8px currentColor; animation: spark .6s ease-out both; }
+  .burst i:nth-child(3n) { background: white; height: 2px; animation-duration: .45s; }
+  .burst:not(.rescue) i:nth-child(even) { color: #ff9845; }
+  .burst.rescue::before { background: radial-gradient(white, currentColor 30%, transparent 70%); filter: none; }
+  @keyframes blast { from { transform: scale(.2); } to { transform: scale(4); opacity: 0; } }
+  @keyframes spark {
+    from { transform: rotate(var(--angle)) translateX(12px); }
+    to { transform: rotate(var(--angle)) translateX(var(--range)) scaleX(.1); opacity: 0; }
+  }
+  @media(prefers-reduced-motion: reduce) {
+    .burst::before { display: none; }
+    .burst::after { animation: none; }
+  }
   @media(max-width: 760px) {
     header { left: 10px; top: 14px; } strong { font-size: 16px; }
     aside { top: 10px; right: 10px; font-size: 10px; }

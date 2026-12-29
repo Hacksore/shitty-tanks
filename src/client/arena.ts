@@ -1,4 +1,4 @@
-import { box, goal, teams, type Match, type Player, type Point, type Team } from "../protocol";
+import { goal, teams, type Match, type Player, type Point, type Team } from "../protocol";
 import { createCursor } from "./cursor";
 
 export const get = (id: string) => document.getElementById(id)!;
@@ -21,27 +21,36 @@ function layer(name: string) {
   return node;
 }
 
+export function explode(p: Point, team: Team, rescue = false) {
+  const burst = layer("burst");
+  burst.dataset.team = String(team);
+  burst.style.left = p.x * 100 + "%";
+  burst.style.top = p.y * 100 + "%";
+  if (rescue) burst.classList.add("rescue");
+  if (!matchMedia("(prefers-reduced-motion: reduce)").matches) {
+    for (let i = 0; i < 22; i++) {
+      const spark = document.createElement("i");
+      spark.style.setProperty("--angle", (i * 360 / 22) + "deg");
+      spark.style.setProperty("--range", 48 + Math.random() * 94 + "px");
+      burst.append(spark);
+    }
+  }
+  window.setTimeout(() => burst.remove(), 800);
+}
+
 export function avatar(player: Player, size: number, local = false) {
-  const cursor = createCursor(player.windows, size, local);
   const tag = layer("tag");
+  const cursor = createCursor(player.windows, size, local, tag);
   if (local) tag.classList.add("self");
-  const rect = layer("rect");
-  rect.hidden = true;
   let lastTeam: Team | undefined;
   return {
     player, cursor,
-    move(pos: Point, snap = false) {
-      const x = pos.x * innerWidth, y = pos.y * innerHeight;
-      tag.style.transform = `translate3d(${x}px,${y}px,0)`;
-      tag.classList.toggle("flip", x > innerWidth - 150);
-      tag.classList.toggle("up", pos.y > .88);
-      cursor.move(x, y, snap);
-    },
-    paint(now: number, pos: Point, origin?: Point) {
+    move: cursor.move,
+    paint(now: number) {
       const p = this.player;
       if (p.team !== lastTeam) {
         lastTeam = p.team;
-        tag.dataset.team = rect.dataset.team = String(p.team);
+        tag.dataset.team = String(p.team);
         cursor.team(p.team);
       }
       const jailed = (p.jailed ?? 0) - now;
@@ -51,21 +60,15 @@ export function avatar(player: Player, size: number, local = false) {
       const name = p.id === "bot" ? "BOT" : (local ? "YOU " : "") + "#" + p.id;
       const label = name + (jailed > 0 ? " · " + Math.ceil(jailed / 1000) + "s" : shield ? " ◇" : "");
       if (tag.dataset.label !== label) tag.dataset.label = label;
-      if (rect.hidden === !!origin) rect.hidden = !origin;
-      if (!origin) return;
-      const b = box(origin, pos);
-      rect.classList.toggle("invalid", !b.valid);
-      rect.style.cssText = `left:${b.left * 100}%;top:${b.top * 100}%;width:${b.width * 100}%;height:${b.height * 100}%`;
     },
     remove() {
       tag.remove();
-      rect.remove();
       cursor.remove();
     }
   };
 }
 
-export function scoreboard(match: Match, me: Player, now: number, ready: number, dragging: boolean) {
+export function scoreboard(match: Match, me: Player, now: number, ready: number) {
   const { phase, score, ends } = match;
   const secs = Math.max(0, Math.ceil((ends - now) / 1000));
   const solo = phase === "practice";
@@ -80,7 +83,7 @@ export function scoreboard(match: Match, me: Player, now: number, ready: number,
   if (get("identity").dataset.team !== String(me.team)) get("identity").dataset.team = String(me.team);
   write(get("banner"), over ? winner + " · New round in " + secs : "");
   write(get("hint"), over ? "Round complete" : jailed > 0 ? "Jailed · " + jailed + "s" :
-    dragging ? "Release to box" : ready > now ? "Reloading · " + ((ready - now) / 1000).toFixed(1) + "s" :
-    (me.shield ?? 0) > now ? "Shield active" : solo ? "Drag a box around the bot" : "Drag a box around cursors");
-  write(get("rules"), solo ? "Invite a rival to start a match" : "Jail rivals +2   /   Free teammates +1");
+    ready > now ? "Reloading · " + ((ready - now) / 1000).toFixed(1) + "s" :
+    (me.shield ?? 0) > now ? "Shield active" : solo ? "WASD · Ram the bot tip-first" : "WASD · Ram rivals tip-first");
+  write(get("rules"), solo ? "Invite a rival to start a match" : "Ram rivals +2   /   Touch jailed allies +1");
 }

@@ -8,17 +8,20 @@ Open the printed URL in two tabs. Each tab gets a cursor in the default
 case-insensitive and accept 1–32 letters (a–z), digits, hyphens or underscores.
 Anyone with the room name can join. Full rooms retry automatically.
 
-Hold Shift to compare the arrow with your system cursor. Try `?cursor=win`,
+Try `?cursor=win`,
 `?cursor=mac` or `?size=2`. The size setting affects your own view.
 
 ## Box Out
 
-Drag and release a rectangle around rival cursors to jail them for six seconds.
-Each rival earns your team two points. Box a jailed teammate to rescue them
-for one point. You can catch and rescue several cursors in one drag. A dashed
-ring marks three seconds of protection after release. Striped boxes are too large.
-Volt uses blue squares and solid outlines. Ember uses yellow triangles and dashed outlines.
-Press Escape to cancel a drag. Valid throws take 1.25 seconds to recharge.
+Steer with W, A, S and D. Release to stop. Crash tip-first into a rival to jail them for
+six seconds and score two points. Hit a jailed teammate to rescue them for one
+point. Successful impacts take 1.25 seconds to recharge. A dashed ring marks
+three seconds of protection after release. Volt uses blue squares and Ember
+uses yellow triangles.
+
+The server moves cursors at 240 arena units per second at 20 Hz. It checks the
+swept tip against each body in a shared 1280 × 800 arena. Display zoom and
+cursor size settings do not change the collision bounds.
 
 Play against the practice target while alone. Invite copies the room link.
 The second player starts a fresh Volt vs Ember match. Teams balance automatically.
@@ -34,8 +37,7 @@ starts after six seconds. Scores are temporary and reset when the room goes solo
 
 The Worker routes each room to a named Room Durable Object. Each WebSocket
 attachment holds the player's ID, arrow style and normalized coordinates so
-idle rooms can hibernate. Positions are transient. The client samples changes
-at 20 Hz and the room batches moves before broadcasting. The client animates
+idle rooms can hibernate. Positions are transient. The client sends key changes and the room batches moves before broadcasting. The client animates
 locally at display speed. Shared limits and message types live in `src/protocol.ts`.
 
 ## Share local development
