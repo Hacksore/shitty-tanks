@@ -1,6 +1,6 @@
 import type { Effect } from "./sound";
-import { avatar, explode, paintHotbar, get, log, scoreboard, write } from "./arena";
-import { type Dodge, cursorScale, capacity, teamSize, roomPattern, tick, type Match, type Player, keys, teams, type Update } from "../protocol";
+import { avatar, renderPacks, renderMissiles, explode, paintHotbar, get, log, scoreboard, write } from "./arena";
+import { type Dodge, heading, type Point, capacity, teamSize, roomPattern, tick, type Match, type Player, keys, teams, type Update } from "../protocol";
 
 // Audio is optional. Start networking even if the sound module fails to load.
 const soundButton = document.querySelector<HTMLButtonElement>("#sound")!;
@@ -16,9 +16,6 @@ void import("./sound").then(({ setupSound }) => {
 
 const params = new URLSearchParams(location.search);
 const room = params.get("room")?.toLowerCase() ?? "main";
-const style = params.get("cursor");
-const windows = style === "win" || (style !== "mac" && /^Win/i.test(navigator.platform));
-const size = Math.min(5, Math.max(0.25, Number(params.get("size")) || cursorScale));
 const root = document.documentElement;
 const badge = document.querySelector("aside")!;
 const status = document.querySelector("output")!;
@@ -81,6 +78,9 @@ function flash(message: string) {
 function reset() {
   for (const p of players.values()) p.remove();
   players.clear();
+  renderMissiles([]);
+  renderPacks([]);
+  mouseFire = spaceFire = false;
   local = undefined;
   held = 0;
   movementKeys.clear();
@@ -107,6 +107,8 @@ function updateRoom(update: Update) {
     status.value = "Full · retrying…";
     return;
   } else {
+    if (update.missiles) renderMissiles(update.missiles);
+    if (update.packs) renderPacks(update.type !== "move" && update.match.phase === "over" ? [] : update.packs);
     if (update.returns) returns = update.returns;
     const newRound = update.type === "welcome" || (update.type === "match" && match.phase !== "live" && update.match.phase === "live");
     if (update.type !== "move") {
@@ -131,7 +133,7 @@ function updateRoom(update: Update) {
       let view = players.get(p.id);
       if (!view) {
         rosterChanged = true;
-        view = avatar(p, size, self);
+        view = avatar(p, self);
         players.set(p.id, view);
         if (!p.bot && (self || update.type !== "welcome")) log(p.name + " joined");
       }
@@ -145,6 +147,11 @@ function updateRoom(update: Update) {
       }
       if (!relocated && !p.spectating && match.phase === "live") {
         const before = view.player;
+        if (self && !before.spectating && p.hp > before.hp) {
+          flash("+1 HP");
+          play("refill", .85);
+        }
+        if (p.ready && p.ready !== before.ready) play("fire", self ? .75 : .17);
         const burstStarted = p.burstUntil && p.burstUntil !== before.burstUntil;
         if (burstStarted) play("boost", self ? 1 : .21);
         if (p.dodgeUntil && p.dodgeUntil !== before.dodgeUntil) play("dodge", self ? 1 : .24);
@@ -162,19 +169,14 @@ function updateRoom(update: Update) {
       root.classList.add("connected");
     }
     if (update.type === "match") {
-      for (const { actor, target, hit, clash, duel } of update.plays ?? []) {
-        const { team, name } = players.get(actor)!.player;
-        const involved = actor === local?.player.id || target === local?.player.id;
-        if (clash) {
-          play("clash", involved ? 1 : .4);
-          if (involved) flash("Clash · Even speed!");
-          continue;
-        }
-        play(target === local?.player.id ? "down" : "hit", involved ? 1 : .45);
-        explode(hit, team);
-        log(`${name} eliminated ${players.get(target)!.player.name}`, team);
-        if (actor === local?.player.id) flash(duel ? "Charge won!" : "Direct hit!");
-        else if (target === local?.player.id) flash(`Eliminated by ${name}`);
+      for (const { actor, target, hit, name, team, hp } of update.plays ?? []) {
+        explode(hit, team, hp === 0);
+        if (!target) continue;
+        const self = target === local?.player.id;
+        play(self && !hp ? "down" : "hit", self || actor === local?.player.id ? 1 : .35);
+        if (!hp) log(`${name} eliminated ${players.get(target)!.player.name}`, team);
+        if (actor === local?.player.id) flash(hp ? `Hit · ${hp} HP left` : "Tank destroyed!");
+        else if (self) flash(hp ? `Hit by ${name} · ${hp} HP` : `Eliminated by ${name}`);
       }
     }
   }
@@ -185,7 +187,7 @@ function connect() {
   url.protocol = location.protocol === "https:" ? "wss:" : "ws:";
   url.searchParams.set("room", room);
   if (role) url.searchParams.set("role", role);
-  url.searchParams.set("cursor", windows ? "win" : "mac");
+
   const ws = new WebSocket(url);
   socket = ws;
   let full = false;
@@ -211,6 +213,35 @@ function sendKeys(boost = false, dodge?: Dodge) {
   }
 }
 
+let pointer: Point | undefined;
+let mouseFire = false, spaceFire = false;
+function aim() {
+  const p = local?.player;
+  if (!p || p.dead || p.spectating || match.phase !== "live") return;
+  const angle = pointer ? heading(p, pointer) : p.heading ?? (p.team ? Math.PI : 0);
+  local!.aim(angle);
+  if ((mouseFire || spaceFire) && socket?.readyState === WebSocket.OPEN && (p.ready ?? 0) <= time()) {
+    socket.send("fire:" + angle);
+  }
+}
+function point(event: PointerEvent) {
+  const rect = get("field").getBoundingClientRect();
+  pointer = { x: (event.clientX - rect.left) / rect.width, y: (event.clientY - rect.top) / rect.height };
+}
+window.addEventListener("pointermove", event => {
+  point(event);
+  if (local && !local.player.dead) local.aim(heading(local.player, pointer!));
+});
+get("field").addEventListener("pointerdown", event => {
+  if (event.button !== 0) return;
+  event.preventDefault();
+  point(event);
+  mouseFire = true;
+  aim();
+});
+window.addEventListener("pointerup", event => { if (event.button === 0) mouseFire = false; });
+window.addEventListener("pointercancel", () => { mouseFire = false; });
+
 function steer(event: KeyboardEvent) {
   if (!local || local.player.dead || match.phase !== "live" || local.player.spectating || (event.code === "Space" && event.target instanceof HTMLButtonElement)) return;
   const down = event.type === "keydown";
@@ -219,8 +250,13 @@ function steer(event: KeyboardEvent) {
     if (down && !event.repeat) sendKeys(false, event.code === "KeyQ" ? "q" : "e");
     return;
   }
-  if (event.code === "Space" || event.code === "ShiftLeft" || event.code === "ShiftRight") {
-    if (event.code === "Space") event.preventDefault();
+  if (event.code === "Space") {
+    event.preventDefault();
+    spaceFire = down;
+    if (down && !event.repeat) aim();
+    return;
+  }
+  if (event.code === "ShiftLeft" || event.code === "ShiftRight") {
     if (!down) boostKeys.delete(event.code);
     else if (!event.repeat) {
       boostKeys.add(event.code);
@@ -241,6 +277,7 @@ function steer(event: KeyboardEvent) {
 }
 
 function release() {
+  mouseFire = spaceFire = false;
   held = 0;
   movementKeys.clear();
   boostKeys.clear();
@@ -251,10 +288,11 @@ window.addEventListener("keydown", steer);
 window.addEventListener("keyup", steer);
 window.addEventListener("blur", release);
 document.addEventListener("visibilitychange", () => { if (document.hidden) release(); });
-// Refresh held input so a lost connection cannot leave a cursor moving indefinitely.
+// Refresh held input so a lost connection cannot leave a tank moving indefinitely.
 window.setInterval(() => { if (held) sendKeys(); }, 250);
 window.setInterval(() => {
   if (!local) return;
+  aim();
   const now = time();
   for (const view of players.values()) view.paint(now);
   paintHotbar(local.player, returns, now, match.phase === "over");

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { createServer } from "vite";
-import { keys, capacity, type Update } from "../src/protocol.ts";
+import { capacity, type Update } from "../src/protocol.ts";
 
 test("3v3 bot replacement, elimination, rematch, spectators and room capacity", { timeout: 30000 }, async t => {
   const server = await createServer({ server: { port: 0, host: "127.0.0.1" }, logLevel: "error" });
@@ -43,6 +43,8 @@ test("3v3 bot replacement, elimination, rematch, spectators and room capacity", 
   assert.deepEqual(initial.match.alive, [3, 3]);
   const second = await join();
   assert.equal(second.update.type, "welcome");
+  assert.equal(initial.packs.length, 2);
+  assert.deepEqual(second.update.packs, initial.packs);
   const id = second.update.id;
   const rival = second.update.players.find(p => p.id === id)!;
   assert.equal(second.update.players.length, 6);
@@ -59,7 +61,7 @@ test("3v3 bot replacement, elimination, rematch, spectators and room capacity", 
   viewer.socket.send("volt");
   await denied;
 
-  // All three Volt players drive straight across their lanes.
+  // All three Volt players fire down their lanes.
   const volt = [first, ...others].filter(({ update }) => {
     assert.equal(update.type, "welcome");
     const { id, players } = update;
@@ -69,7 +71,7 @@ test("3v3 bot replacement, elimination, rematch, spectators and room capacity", 
   const wipe = waitFor(viewer.socket, u => u.type === "match" && u.match.phase === "over" &&
     u.match.alive[1] === 0 && u.players.filter(p => p.dead).length === 3);
   function drive() {
-    for (const c of volt) c.socket.send(keys.KeyD.toString(16));
+    for (const c of volt) c.socket.send("fire:0");
   }
   drive();
   const steering = setInterval(drive, 250);
@@ -86,7 +88,7 @@ test("3v3 bot replacement, elimination, rematch, spectators and room capacity", 
   viewer.socket.send("ember");
   await filled;
   const restarted = waitFor(first.socket, u => u.type === "match" && u.match.phase === "live" &&
-    u.match.alive.every(n => n === 3) && u.players.every(p => !p.dead));
+    u.match.alive.every(n => n === 3) && u.players.every(p => !p.dead && p.hp === 3));
   await restarted;
 
   const sidestep = waitFor(first.socket, u => u.type === "move" &&

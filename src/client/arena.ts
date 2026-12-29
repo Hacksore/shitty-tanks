@@ -1,5 +1,5 @@
-import { arenaWidth, arenaHeight, walls, dodgeCooldown, dodgeTime, burstTime, cooldown, clashCooldown, dodging, boosting, pickups, rechargeTime, teams, type Match, type Player, type Point, type Team } from "../protocol";
-import { createCursor } from "./cursor";
+import { arenaWidth, arenaHeight, walls, dodgeCooldown, dodgeTime, burstTime, cooldown, type Missile, dodging, boosting, pickups, rechargeTime, teams, type Match, type Player, type Point, type Team } from "../protocol";
+import { createTank } from "./cursor";
 
 export const get = (id: string) => document.getElementById(id)!;
 export function write(node: HTMLElement, text: string) {
@@ -17,7 +17,7 @@ export function log(text: string, team?: Team) {
 function layer(name: string) {
   const node = document.createElement("div");
   node.className = name;
-  document.body.append(node);
+  get("field").append(node);
   return node;
 }
 
@@ -28,6 +28,17 @@ for (const { x, y, width, height } of walls) {
   wall.style.width = width / arenaWidth * 100 + "%";
   wall.style.height = height / arenaHeight * 100 + "%";
   wall.setAttribute("aria-hidden", "true");
+}
+
+const packs: HTMLElement[] = [];
+export function renderPacks(points: Point[]) {
+  while (packs.length > points.length) packs.pop()!.remove();
+  points.forEach((p, i) => {
+    const pack = packs[i] ??= layer("medkit");
+    pack.setAttribute("aria-label", "Health pack +1 HP");
+    pack.style.left = p.x * 100 + "%";
+    pack.style.top = p.y * 100 + "%";
+  });
 }
 
 const bolts = pickups.map(({ x, y }) => {
@@ -55,15 +66,37 @@ export function paintHotbar(me: Player, returns: number[], now: number, over: bo
   if (over || me.spectating || me.dead) return;
   const evade = (me.dodgeUntil ?? 0) - now;
   const reload = (me.ready ?? 0) - now;
-  paintSlot("ram", Math.max(reload, evade), evade > reload ? dodgeTime : me.clashed ? clashCooldown : cooldown);
+  paintSlot("missile", Math.max(reload, evade), evade > reload ? dodgeTime : cooldown);
   paintSlot("boost", Math.max((me.refillAt ?? 0) - now, evade), evade > 0 && !me.refillAt ? dodgeTime : rechargeTime, boosting(me, now));
   const dodge = (me.dodgeReady ?? 0) - now;
   const burst = (me.burstUntil ?? 0) - now;
   paintSlot("dodge", Math.max(dodge, burst), burst > dodge ? burstTime : dodgeCooldown, dodging(me, now));
 }
 
-export function explode(p: Point, team: Team) {
+const projectiles = new Map<number, HTMLElement>();
+export function renderMissiles(missiles: Missile[]) {
+  const active = new Set(missiles.map(m => m.id));
+  for (const [id, node] of projectiles) {
+    if (active.has(id)) continue;
+    node.remove();
+    projectiles.delete(id);
+  }
+  for (const m of missiles) {
+    let node = projectiles.get(m.id);
+    if (!node) {
+      node = layer("missile");
+      node.dataset.team = String(m.team);
+      node.style.transform = `translate(-50%,-50%) rotate(${m.angle}rad)`;
+      projectiles.set(m.id, node);
+    }
+    node.style.left = m.x * 100 + "%";
+    node.style.top = m.y * 100 + "%";
+  }
+}
+
+export function explode(p: Point, team: Team, lethal: boolean) {
   const burst = layer("burst");
+  if (!lethal) burst.style.scale = ".32";
   burst.dataset.team = String(team);
   burst.style.left = p.x * 100 + "%";
   burst.style.top = p.y * 100 + "%";
@@ -78,14 +111,16 @@ export function explode(p: Point, team: Team) {
   window.setTimeout(() => burst.remove(), 800);
 }
 
-export function avatar(player: Player, size: number, local = false) {
+export function avatar(player: Player, local = false) {
   const tag = layer("tag");
-  tag.style.setProperty("--gap", Math.max(16, 13 * size + 3) + "px");
-  const cursor = createCursor(player.windows, size, local, tag);
+  const health = document.createElement("div");
+  health.className = "health";
+  tag.append(health);
+  const cursor = createTank(local, tag);
   if (local) tag.classList.add("self");
   let lastTeam: Team | undefined;
   return {
-    player, cursor,
+    player, aim: cursor.aim,
     move: cursor.move,
     paint(now: number) {
       const p = this.player;
@@ -97,7 +132,7 @@ export function avatar(player: Player, size: number, local = false) {
       }
       tag.classList.toggle("boosting", boosting(p, now));
       tag.classList.toggle("dodging", dodging(p, now));
-      tag.classList.toggle("recovering", (p.ready ?? 0) > now);
+      health.style.setProperty("--hp", String(p.hp));
       const label = local ? "YOU" : p.name + (p.bot ? " · BOT" : "");
       if (tag.dataset.label !== label) tag.dataset.label = label;
     },
@@ -121,10 +156,8 @@ export function scoreboard(match: Match, me: Player, now: number) {
   const team = me.spectating ? "watch" : String(me.team);
   if (get("identity").dataset.team !== team) get("identity").dataset.team = team;
   write(get("banner"), over ? winner + " · New round in " + secs : "");
-  const reload = (me.ready ?? 0) - now;
   write(get("hint"), over ? "Round complete" : me.spectating ? "Spectating" :
-    me.dead ? "Eliminated · Watching" : dodging(me, now) ? "Dodging" : reload > 0 ? "Recovering · " + (reload / 1000).toFixed(1) + "s" :
-    "Faster charges win · Equal hits bounce");
+    me.dead ? "Eliminated · Watching" : dodging(me, now) ? "Dodging" : `${me.hp} / 3 HP`);
   write(get("rules"), me.spectating ? "Choose a team to replace a bot" :
-    me.dead ? "Back next round" : "WASD / HJKL move · Q left / E right relative to facing");
+    me.dead ? "Back next round" : "WASD / HJKL move · Mouse aim · Left click / Space fire");
 }

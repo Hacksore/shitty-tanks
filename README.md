@@ -3,37 +3,34 @@
 Use Node 24 and pnpm 12. Run `pnpm install` and `pnpm dev`. The project-local
 `cf` CLI starts Vite and the Workers runtime together. No account is needed locally.
 
-Open the printed URL in two tabs. Each tab gets a cursor in the default
+Open the printed URL in two tabs. Each tab gets a tank in the default
 `main` room. Share a URL like `/?room=party` for a separate room. Names are
 case-insensitive and accept 1–32 letters (a–z), digits, hyphens or underscores.
 Anyone with the room name can join. Full rooms retry automatically.
 
-Try `?cursor=win`,
-`?cursor=mac` or `?size=2`. The default size is 2.5×. Size overrides affect only your view.
-
-## Box Out
+## Tank Battle
 
 Each connection gets a random name unique within the room. Your name appears
-in the header and other players see it above your cursor.
+in the header and other players see it above your tank.
 
 Every round is **3v3**. Open a room alone to play alongside two bots against
 three bots. New arrivals replace bots, and bots take over disconnected players.
 The top scoreboard shows survivors. The team buttons show human seats taken.
 
 Steer with WASD or Vim keys (H left, J down, K up, L right). Release to stop normal movement.
-Crash tip-first into a rival to eliminate them for the round. After a hit,
-your attack takes 1.25 seconds to recharge. Eliminate the entire opposing
-team to win. At 90 seconds the team with more survivors wins, or the round
-ends in a draw. All six cursors return after a six-second intermission.
+Aim with the mouse and fire with **left click or Space**. Hold either to fire
+every 600 ms. Each tank starts with 3 HP. Missiles deal 1 damage, pass through
+allies and stop at walls. Destroy all enemy tanks to win. At 90 seconds the
+team with more survivors wins, with a draw on equal counts. Tanks respawn
+at full health after a six-second intermission.
 
-Tap Shift or Space while moving to boost at 2.75× speed for 200 ms. The bar refills
-in five seconds. Run over a lightning bolt to refill instantly. Each bolt is shared
-by the room and returns after eight seconds. Full bars leave pickups available.
+Two red health packs appear at random locations each round. Drive over one
+to recover 1 HP. Full-health tanks leave it for someone else. Each collected
+pack reappears at a random open spot after 8–14 seconds.
 
-Boost locks your direction for the burst. When both tips connect in the same
-tick, the faster approach wins. Aim straight at your opponent to maximize
-closing speed. Within 8% of each other, both players bounce and lose their
-attack for 350 ms. A clean side hit still beats a charge that misses.
+Tap Shift while moving to boost at 2.75× speed for 200 ms in a straight line.
+Boost recharges in five seconds. Collect a lightning bolt to refill instantly.
+Each bolt returns after eight seconds.
 
 Tap Q or E to sidestep left or right relative to your movement (or your last
 heading when stopped). You move 104 units sideways and can neither hit nor be
@@ -43,13 +40,12 @@ boost or boost during a dodge.
 Press M or use the Sound button to toggle 8-bit effects. Sound starts after
 your first key press or click. Your browser remembers the setting.
 
-The bottom hotbar shows ram, boost and dodge availability. Striped walls divide
+The bottom hotbar shows missile, boost and dodge availability. Striped walls divide
 the three lanes. Move diagonally into a wall to slide along it. Boosts and
 sidesteps cannot cross walls, so leave room to dodge before committing.
 
-The server moves cursors at 120 arena units per second at 20 Hz. It checks the
-swept tip against each body in a shared 1280 × 800 arena. Display zoom and
-cursor size settings do not change the collision bounds.
+The server moves tanks at 120 arena units per second at 20 Hz. It checks
+missiles against moving tanks and cover in a shared 1280 × 800 arena.
 
 Invite copies the room link. Choose Volt, Ember, or Spectate with the room
 controls, or use `?role=volt`, `?role=ember` or `?role=spectate`. Automatic
@@ -66,7 +62,7 @@ can connect to each room, including spectators.
 - `pnpm exec cf auth login` signs in. Run `pnpm run deploy` to build and publish.
 
 The Worker routes each room to a named Room Durable Object. Each WebSocket
-attachment holds the player's ID, arrow style and normalized coordinates so
+attachment holds the player's ID, health and normalized coordinates so
 idle rooms can hibernate. Positions are transient. The client sends key changes and the room batches moves before broadcasting. The client animates
 locally at display speed. Shared limits and message types live in `src/protocol.ts`.
 

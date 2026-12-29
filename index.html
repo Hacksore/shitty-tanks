@@ -3,19 +3,27 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<link rel="icon" href="/mac-arrow.png">
-<title>Box Out · Mouse Troll</title>
+<title>Tank Battle</title>
 <style>
   :root { --volt: #59baff; --ember: #ffe16b; --dim: #abb6c8; color: #f2f6ff;
     font: 12px ui-monospace, SFMono-Regular, monospace; touch-action: none; user-select: none;
     height: 100%; overflow: hidden; background: #090c12; }
-  body { margin: 0; height: 100%; pointer-events: none;
-    background: radial-gradient(#899cbc26 1px, transparent 1px) center / 24px 24px,
-      radial-gradient(ellipse at left center, #59baff0c, transparent 55%),
-      radial-gradient(ellipse at right center, #ffe16b0c, transparent 55%); }
-  body::before { content: ""; position: fixed; inset: 84px 20px 90px;
-    border: 1px solid #8899af20; border-radius: 12px; }
-  body::after { content: ""; position: fixed; inset: 85px 50% 91px auto; border-left: 1px dashed #899cbc30; }
+  body { margin: 0; height: 100%; pointer-events: none; background: radial-gradient(ellipse, #182231, #090d14 80%); }
+  #field { position: fixed; left: 50%; top: calc(50% - 20px); transform: translate(-50%,-50%);
+    width: min(98vw, calc((100vh - 206px) * 1.6)); aspect-ratio: 1.6; pointer-events: auto;
+    cursor: crosshair; container-type: inline-size; --gap: 2.25cqw; }
+  #field > * { position: absolute; pointer-events: none; }
+  .hull, .turret { transform-origin: 12px 12px; }
+  .health { position: absolute; bottom: var(--gap); left: -21px; width: 42px; height: 5px;
+    background: #364050; box-shadow: 0 0 0 2px #090c12; }
+  .health::before { content: ""; display: block; height: 100%; width: calc(var(--hp) * 100% / 3); background: currentColor; }
+  .health::after { content: ""; position: absolute; inset: 0; background: repeating-linear-gradient(90deg,transparent 0 12px,#090c12 12px 14px); }
+  .tag.below .health { top: var(--gap); bottom: auto; }
+  .missile { width: 1.6cqw; height: .62cqw; background: linear-gradient(90deg,currentColor 60%,white 60%);
+    border-radius: 2px 90% 90% 2px; box-shadow: 0 0 9px currentColor; z-index: 5;
+    transition: left 50ms linear, top 50ms linear; }
+  .missile::before { content: ""; position: absolute; right: 100%; top: 16%; width: 3cqw; height: 68%;
+    background: linear-gradient(90deg,transparent,currentColor,#fff); clip-path: polygon(0 50%,100% 0,100% 100%); }
   html:not(.connected) .game { visibility: hidden; }
   [data-team="0"] { color: var(--volt); --mark: "■ "; }
   [data-team="1"] { color: var(--ember); --mark: "▲ "; }
@@ -25,12 +33,8 @@
     filter: drop-shadow(0 0 3px currentColor); z-index: 2; }
   .local { z-index: 4; }
   .boost-echo { z-index: 0; filter: drop-shadow(0 0 2px currentColor) drop-shadow(0 0 5px currentColor); }
-  .boost-echo .win { fill: currentColor; stroke: currentColor; }
-  .boost-echo .mac { filter: brightness(2); }
   header, aside, section, footer, #feed, #banner, #notice { position: fixed; }
   header { top: 19px; left: 24px; }
-  strong { display: block; font: italic 1000 23px/1 system-ui; letter-spacing: -1.5px; }
-  strong b { color: var(--volt); }
   #identity, #mode { display: block; margin-top: 5px; font-size: 10px; text-transform: uppercase; letter-spacing: 1.5px; }
   #identity { text-transform: none; letter-spacing: 0; font-size: 11px; }
   aside { top: 16px; right: 24px; color: var(--dim); text-align: right; font-size: 11px; }
@@ -48,7 +52,7 @@
   section > div { width: 100px; }
   section > span { display: flex; align-items: center; justify-content: center; gap: 10px; width: 134px;
     height: 48px; letter-spacing: 1px; background: color-mix(in srgb, currentColor 6%, transparent); border-bottom: 2px solid currentColor; }
-  section > span:last-child { border-bottom-style: dashed; }
+  section > span:last-child { border-bottom-style: solid; }
   section b { font: bold 30px system-ui; }
   #clock { font-size: 21px; }
   #mode, #rules { color: var(--dim); }
@@ -74,11 +78,17 @@
     background: repeating-linear-gradient(-45deg, #253043 0 6px, #202b3d 6px 12px);
     box-shadow: inset 0 2px #859aba44, inset 0 -4px #111824, 0 3px 6px #0006; }
   .tag.dodging + svg { opacity: .6; filter: drop-shadow(0 0 9px #d399ff); }
-  .tag.dodging::before { content: ""; position: absolute; inset: -34px; border: 2px dashed #e3bcff; border-radius: 50%; }
-  .tag.self.recovering::after, .tag.recovering::after { border-bottom: 2px dotted #ff9676; }
-  .bolt { position: fixed; transform: translate(-50%, -50%) rotate(45deg); height: 28px; width: 28px;
+  .tag.dodging::before { content: ""; position: absolute; inset: -34px; border: 2px solid #e3bcff; border-radius: 50%; }
+  .medkit { width: 2.6cqw; height: 2.15cqw; transform: translate(-50%, -50%);
+    background: #db355d; border: 1px solid #ffa1b8; border-radius: .48cqw;
+    box-shadow: inset 0 -.3cqw #962440, inset 0 .16cqw #ff829f, 0 0 1.5cqw #ff416c66; }
+  .medkit::before { content: ""; position: absolute; width: 38%; height: 16%; bottom: 100%; left: 31%;
+    border: .18cqw solid #ffa1b8; border-bottom: 0; border-radius: .25cqw .25cqw 0 0; box-sizing: border-box; }
+  .medkit::after { content: ""; position: absolute; inset: 15% 23% 20%; background: white;
+    clip-path: polygon(34% 0,66% 0,66% 34%,100% 34%,100% 66%,66% 66%,66% 100%,34% 100%,34% 66%,0 66%,0 34%,34% 34%); }
+  .bolt { position: fixed; transform: translate(-50%, -50%) rotate(45deg); height: 2cqw; width: 2cqw;
     border: 1px solid #85ffc4; border-radius: 7px; background: #10352c; box-shadow: 0 0 18px #75ffc048; }
-  .bolt::after { content: ""; position: absolute; inset: 3px 6px; background: #a5ffd0;
+  .bolt::after { content: ""; position: absolute; inset: 12% 20%; background: #a5ffd0;
     transform: rotate(-45deg); clip-path: polygon(60% 0, 100% 0, 63% 41%, 100% 41%, 18% 100%, 38% 56%, 0 56%); }
   .tag.boosting::after { color: #081610; background: #a5ffd0; box-shadow: 0 0 16px #75ffc0; }
   .tag.boosting + svg { filter: drop-shadow(0 0 6px #75ffc0) drop-shadow(0 0 12px currentColor); }
@@ -90,10 +100,10 @@
   #banner { top: 42%; font: italic 900 clamp(18px,4vw,54px) system-ui; z-index: 5; text-shadow: 0 3px 24px black; }
   .tag { position: fixed; left: 0; top: 0; z-index: 1; }
   .tag::after { content: attr(data-label); position: absolute; left: 0;
-    bottom: var(--gap, 16px); transform: translateX(clamp(calc(3px - var(--x)), -50%, calc(100vw - var(--x) - 100% - 3px)));
+    bottom: calc(var(--gap) + 7px); transform: translateX(clamp(calc(3px - var(--x)), -50%, calc(100cqw - var(--x) - 100% - 3px)));
     font: bold 12px ui-monospace, monospace; white-space: nowrap; background: #090c12da; padding: 3px 5px; border-radius: 4px; }
   .tag.self::after { border: 1px solid currentColor; }
-  .tag.below::after { bottom: auto; top: var(--gap, 16px); }
+  .tag.below::after { bottom: auto; top: calc(var(--gap) + 7px); }
   .burst { position: fixed; z-index: 6; pointer-events: none; }
   .burst::before, .burst::after { content: ""; position: absolute; inset: -25px;
     border-radius: 50%; animation: blast .62s ease-out both; }
@@ -120,11 +130,13 @@
   #roles b { font-weight: normal; }
   .watching #hotbar, #hotbar[hidden] { display: none; }
   @media(max-width: 1050px) {
+    #field { width: min(98vw, calc((100vh - 290px) * 1.6)); top: calc(50% - 28px); }
     #roles { bottom: 120px; right: 50%; transform: translateX(50%); white-space: nowrap; }
     #roles button { padding: 7px; }
     #notice { bottom: 160px; }
   }
   @media(max-width: 760px) {
+    #field { top: calc(50% - 16px); }
     .skill { width: min(26vw, 100px); grid-template-columns: 24px 1fr; font-size: 10px; padding: 4px; }
     .skill svg { width: 20px; height: 20px; }
     .skill small, .skill span { font-size: 9px; }
@@ -132,11 +144,10 @@
     #hint { font-size: 14px; }
     #rules { font-size: clamp(9px, 2.7vw, 12px); }
     #identity { max-width: 46vw; font-size: 10px; }
-    header { left: 10px; top: 14px; } strong { font-size: 16px; }
+    header { left: 10px; top: 14px; }
     aside { top: 10px; right: 10px; font-size: 10px; }
     section { top: 68px; } section > span { width: 108px; height: 36px; gap: 8px; }
     section b { font-size: 23px; } section > div { width: 82px; }
-    body::before { inset: 120px 8px 84px; } body::after { top: 121px; }
     #feed { bottom: 150px; left: 14px; max-width: 60vw; font-size: 10px; }
     #feed div:nth-last-child(n+3) { display: none; } #notice { bottom: 160px; }
   }
@@ -147,7 +158,8 @@
 </style>
 </head>
 <body>
-<header><strong>BOX<b>OUT</b></strong><span id="identity"></span></header>
+<main class="game" id="field" aria-label="Tank battlefield"></main>
+<header><span id="identity"></span></header>
 <aside><span></span> · <output>Connecting…</output><div><button id="sound" aria-label="Game sound" aria-keyshortcuts="M" title="Toggle sound (M)">Sound on</button><button id="invite">Invite ↗</button></div></aside>
 <section class="game" aria-label="Scoreboard">
   <span data-team="0"><em>VOLT</em> <b id="volt">0</b></span>
@@ -159,18 +171,18 @@
   <button value="ember" data-team="1">Ember <b>0</b></button>
   <button value="spectate">Spectate <b>0</b></button>
 </nav>
-<div id="feed" role="log" aria-label="Cursor activity"></div>
+<div id="feed" role="log" aria-label="Battle activity"></div>
 <div class="game" id="banner"></div>
 <div class="game" id="notice" role="status"></div>
 <footer class="game"><div id="hint"></div><div id="rules"></div>
   <div id="hotbar" role="group" aria-label="Abilities and cooldowns">
-    <div class="skill" id="ram">
-      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 2 22 12 13 14 9 22Z"/></svg>
-      <b>RAM <span></span></b><small>TIP CONTACT</small>
+    <div class="skill" id="missile">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 14 12 5Q16 1 22 2Q23 8 19 12L10 19 9 15ZM5 16 8 19 2 22Z"/></svg>
+      <b>FIRE <span></span></b><small>CLICK / SPACE</small>
     </div>
     <div class="skill" id="boost">
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M11 2H21L14 10H20L5 23 10 14H4Z"/></svg>
-      <b>BOOST <span></span></b><small>SHIFT / SPACE</small>
+      <b>BOOST <span></span></b><small>SHIFT</small>
     </div>
     <div class="skill" id="dodge">
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4 1 12 9 20 12 17 7 12 12 7ZM15 4 23 12 15 20 12 17 17 12 12 7Z"/></svg>
@@ -180,9 +192,20 @@
 </footer>
 <template>
 <svg width="24" height="24" viewBox="0 0 24 24" aria-hidden="true">
-  <image class="mac" href="/mac-arrow.png" x="3" y="0" width="28" height="40"/>
-  <path class="win" fill="white" stroke="black" stroke-linejoin="round"
-        d="M8 2 L8 18.5 L12 14.5 L15 21.5 L18 20.2 L15 13.5 H20 Z"/>
+  <g class="hull" stroke="#08111d" stroke-width="2" stroke-linejoin="round">
+    <rect x="-9" y="-6" width="42" height="36" rx="7" fill="#47566b"/>
+    <path d="M-6 0H30M-6 24H30" stroke="#101c2c" stroke-width="8" stroke-dasharray="4 2"/>
+    <path d="M-5 0H24L30 6V18L24 24H-5Z" fill="currentColor"/>
+    <path d="M0 5V19M4 5V19" opacity=".6"/>
+    <path d="M26 6V18" stroke="white"/>
+  </g>
+  <g class="turret" stroke="#08111d" stroke-width="2">
+    <path d="M16 8H43V16H16Z" fill="currentColor"/>
+    <rect x="37" y="6" width="8" height="12" rx="2" fill="currentColor"/>
+    <circle cx="12" cy="12" r="11" fill="currentColor"/>
+    <circle cx="12" cy="12" r="6" fill="#203047"/>
+    <path d="M10 9H14" stroke="white"/>
+  </g>
 </svg>
 </template>
 <script type="module" src="/src/client/main.ts"></script>

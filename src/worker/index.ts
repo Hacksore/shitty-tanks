@@ -1,7 +1,7 @@
 import { randomName } from "./names";
 import { DurableObject } from "cloudflare:workers";
-import { advance, collect, collisions, advanceBot, finish, smallerTeam, start } from "./game";
-import { boosting, type Dodge, teamSize, roundTime, type Team, pickups, type Play, type Point, capacity, roomPattern, tick, type Player, type Update } from "../protocol";
+import { HealthPacks, advance, collect, simulate, fire, advanceBot, finish, smallerTeam, start } from "./game";
+import { maxHp, type Missile, boosting, type Dodge, teamSize, roundTime, type Team, pickups, type Play, type Point, capacity, roomPattern, tick, type Player, type Update } from "../protocol";
 
 export default {
   fetch(request, _env, ctx) {
@@ -22,6 +22,10 @@ export default {
 export class Room extends DurableObject {
   private players = new Map<WebSocket, Player>();
   private inputs = new Map<Player, { held: number; until: number; pending: boolean; boost: boolean; dodge?: Dodge }>();
+  private missiles: Missile[] = [];
+  private shots = new Map<Player, number>();
+  private nextMissile = 1;
+  private packs = new HealthPacks();
   private returns = pickups.map(() => 0);
   private bots = new Set<Player>();
   private eliminated = new Set<string>();
@@ -68,17 +72,19 @@ export class Room extends DurableObject {
   private takeSlot(player: Player, slot: Player): Player {
     this.bots.delete(slot);
     if (slot.dead) this.eliminated.add(player.id);
-    return { ...slot, id: player.id, name: player.name, windows: player.windows, bot: false, spectating: false };
+    return { ...slot, id: player.id, name: player.name, bot: false, spectating: false };
   }
 
   private restart(notify = true) {
     this.inputs.clear();
+    this.shots.clear();
+    this.missiles.length = 0;
     this.eliminated.clear();
     this.returns.fill(0);
     for (const team of [0, 1] as const) {
       const side = this.roster().filter(p => p.team === team);
       for (let i = side.length; i < teamSize; i++) {
-        this.replaceWithBot({ team, id: "", name: "", windows: true, x: 0, y: 0 });
+        this.replaceWithBot({ team, id: "", name: "", hp: maxHp, x: 0, y: 0 });
       }
       this.roster().filter(p => p.team === team).forEach((p, index) => {
         p.x = team ? .86 : .14;
@@ -87,13 +93,15 @@ export class Room extends DurableObject {
       });
     }
     this.match = start(this.roster(), Date.now());
+    this.packs = new HealthPacks();
+    this.packs.spawn(this.roster(), Date.now());
     if (notify) this.sync();
     this.schedule();
     this.wake();
   }
 
   private wake() {
-    if (this.loop === undefined && this.match.phase === "live" && (this.bots.size || this.inputs.size || this.roster().some(p => boosting(p, Date.now())))) {
+    if (this.loop === undefined && this.match.phase === "live" && (this.packs.waiting || this.shots.size || this.missiles.length || this.bots.size || this.inputs.size || this.roster().some(p => boosting(p, Date.now())))) {
       this.loop = setTimeout(() => this.step(), tick);
     }
   }
@@ -103,6 +111,7 @@ export class Room extends DurableObject {
     if (!this.match.ends) return;
     this.timer = setTimeout(() => {
       if (this.match.phase === "over") return this.restart();
+      this.missiles.length = 0;
       finish(this.match, this.roster(), Date.now());
       this.sync();
       this.schedule();
@@ -111,7 +120,7 @@ export class Room extends DurableObject {
 
   private sync(plays?: Play[]) {
     for (const [socket, p] of this.players) socket.serializeAttachment(p);
-    this.broadcast({ type: "match", match: this.match, returns: this.returns, now: Date.now(),
+    this.broadcast({ type: "match", match: this.match, missiles: this.missiles, packs: this.packs.active, returns: this.returns, now: Date.now(),
       players: this.all(), plays });
   }
 
@@ -132,7 +141,7 @@ export class Room extends DurableObject {
     let player: Player = {
       team, spectating: role === "spectate",
       id: String(this.nextId++), name: this.nextName(),
-      windows: params.get("cursor") === "win", x: .5, y: .5,
+      hp: maxHp, x: .5, y: .5,
     };
     const first = this.players.size === 0;
     if (!first && !player.spectating) {
@@ -148,7 +157,7 @@ export class Room extends DurableObject {
     if (first) this.restart(false);
     socket.serializeAttachment(player);
     socket.send(JSON.stringify({
-      type: "welcome", match: this.match, returns: this.returns, now: Date.now(), id: player.id, players: this.all(),
+      type: "welcome", match: this.match, missiles: this.missiles, packs: this.packs.active, returns: this.returns, now: Date.now(), id: player.id, players: this.all(),
     } satisfies Update));
     if (!first) {
       if (player.spectating) this.broadcast({ type: "move", now: Date.now(), players: [player] }, socket);
@@ -171,6 +180,7 @@ export class Room extends DurableObject {
         socket.send(JSON.stringify({ type: "denied", reason } satisfies Update));
         return;
       }
+      this.shots.delete(player);
       this.inputs.delete(player);
       if (!player.spectating) this.replaceWithBot(player);
       this.players.set(socket, slot ? this.takeSlot(player, slot) : { ...player, spectating: true });
@@ -178,12 +188,21 @@ export class Room extends DurableObject {
       this.wake();
       return;
     }
-    if (player.spectating || player.dead || this.match.phase !== "live" || !/^[!qe]?[0-9a-f]$/.test(message)) return;
+    if (player.spectating || player.dead || this.match.phase !== "live") return;
+    if (message.startsWith("fire:")) {
+      const angle = Number(message.slice(5));
+      if (message.length > 5 && Math.abs(angle) <= Math.PI && (player.ready ?? 0) <= now) {
+        this.shots.set(player, angle);
+        this.wake();
+      }
+      return;
+    }
+    if (!/^[!qe]?[0-9a-f]$/.test(message)) return;
     const held = parseInt(message.slice(-1), 16);
     const input = this.inputs.get(player);
     const dodge = message.length === 2 && (message[0] === "q" || message[0] === "e") ? message[0] : undefined;
     if (!held && !dodge) {
-      // Even a tap shorter than one simulation tick should move the cursor.
+      // Even a tap shorter than one simulation tick should move the tank.
       if (input?.pending) input.until = 0;
       else this.inputs.delete(player);
       return;
@@ -201,6 +220,7 @@ export class Room extends DurableObject {
     const roster = this.roster();
     const previous = new Map<Player, Point>();
     let collected = false;
+    let packsChanged = this.packs.waiting && this.packs.spawn(roster, now);
     for (const p of roster) {
       if (p.dead) continue;
       const from = { x: p.x, y: p.y };
@@ -219,12 +239,28 @@ export class Room extends DurableObject {
           moved = advance(p, 0, now);
         }
       }
+      const aim = this.shots.get(p);
+      if (aim !== undefined) p.aim = aim;
+      if (p.bot || aim !== undefined) {
+        const missile = fire(p, this.nextMissile, now);
+        if (missile) {
+          this.nextMissile++;
+          this.missiles.push(missile);
+          moved = true;
+        }
+      }
+      if (this.packs.collect(p, from, now)) {
+        packsChanged = true;
+        moved = true;
+      }
       if (moved) {
         previous.set(p, from);
         if (collect(p, from, this.returns, now)) collected = true;
       }
     }
-    const plays = collisions(this.match, roster, previous, now);
+    this.shots.clear();
+    const flying = this.missiles.length > 0;
+    const plays = simulate(this.match, roster, previous, this.missiles, now);
     if (plays.length) {
       for (const p of roster) {
         if (!p.dead || p.bot) continue;
@@ -233,11 +269,12 @@ export class Room extends DurableObject {
       }
       this.sync(plays);
       this.schedule();
-    } else if (previous.size) {
+    } else if (previous.size || flying || packsChanged) {
       for (const [socket, p] of this.players) {
         if (previous.has(p)) socket.serializeAttachment(p);
       }
-      this.broadcast({ type: "move", now, players: [...previous.keys()], returns: collected ? this.returns : undefined });
+      this.broadcast({ type: "move", now, missiles: this.missiles, players: [...previous.keys()],
+        packs: packsChanged ? this.packs.active : undefined, returns: collected ? this.returns : undefined });
     }
     this.wake();
   }
@@ -246,6 +283,7 @@ export class Room extends DurableObject {
     const player = this.players.get(socket);
     if (!player) return;
     this.players.delete(socket);
+    this.shots.delete(player);
     this.inputs.delete(player);
     this.eliminated.delete(player.id);
     if (!this.players.size) {

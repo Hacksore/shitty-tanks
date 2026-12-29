@@ -1,4 +1,4 @@
-import { walls, cursorScale, clashCooldown, dodging, dodgeCooldown, dodgeTime, type Dodge, boosting, burstTime, rechargeTime, pickups, pickupTime, arenaWidth, arenaHeight, heading, keys, speed, tick, impact, cooldown, roundTime, type Point, type Match, type Player, type Play, type Team } from "../protocol.ts";
+import { walls, maxHp, tankRadius, type Missile, dodging, dodgeCooldown, dodgeTime, type Dodge, boosting, burstTime, rechargeTime, pickups, pickupTime, arenaWidth, arenaHeight, heading, keys, speed, tick, cooldown, roundTime, type Point, type Match, type Player, type Play, type Team } from "../protocol.ts";
 
 export function advance(p: Player, held: number, now = Date.now(), boost = false, dodge?: Dodge) {
   if (p.dead || p.spectating) return false;
@@ -20,18 +20,19 @@ export function advance(p: Player, held: number, now = Date.now(), boost = false
   return move(p, dx, dy, now, boost);
 }
 
-function clamp(n: number) {
-  return Math.min(1, Math.max(0, n));
+function clamp(n: number, size: number) {
+  return Math.min(1 - tankRadius / size, Math.max(tankRadius / size, n));
 }
 
-// Sweep the cursor center against walls expanded by its body half-width.
-const padding = 8 * cursorScale;
-const bounds = walls.map(w => ({
+const expanded = (padding: number) => walls.map(w => ({
   left: (w.x - padding) / arenaWidth, right: (w.x + w.width + padding) / arenaWidth,
   top: (w.y - padding) / arenaHeight, bottom: (w.y + w.height + padding) / arenaHeight,
 }));
 
-function obstruction(p: Point, dx: number, dy: number) {
+const tankWalls = expanded(tankRadius);
+const missileWalls = expanded(4);
+
+function obstruction(p: Point, dx: number, dy: number, bounds = tankWalls) {
   let nearest;
   for (const wall of bounds) {
     const { left, right, top, bottom } = wall;
@@ -52,7 +53,7 @@ function obstruction(p: Point, dx: number, dy: number) {
 function travel(p: Point, dx: number, dy: number) {
   dx /= arenaWidth;
   dy /= arenaHeight;
-  let x = clamp(p.x + dx), y = clamp(p.y + dy);
+  let x = clamp(p.x + dx, arenaWidth), y = clamp(p.y + dy, arenaHeight);
   const hit = obstruction(p, dx, dy);
   // Even the longest sidestep is shorter than the gap between dividers.
   if (hit?.vertical) x = dx > 0 ? hit.wall.left : hit.wall.right;
@@ -86,15 +87,52 @@ function move(p: Player, dx: number, dy: number, now: number, boost: boolean) {
 }
 
 // Check the entire movement segment so a burst cannot skip over a pickup.
-export function collect(p: Player, from: Point, returns: number[], now: number) {
-  if ((p.refillAt ?? 0) <= now) return false;
+function crosses(p: Point, from: Point, pickup: Point) {
   const dx = (p.x - from.x) * arenaWidth, dy = (p.y - from.y) * arenaHeight;
   const length2 = dx * dx + dy * dy;
+  const x = (pickup.x - from.x) * arenaWidth, y = (pickup.y - from.y) * arenaHeight;
+  const t = length2 ? Math.max(0, Math.min(1, (x * dx + y * dy) / length2)) : 0;
+  return Math.hypot(x - t * dx, y - t * dy) <= 22;
+}
+
+export class HealthPacks {
+  active: Point[] = [];
+  private due = [0, 0];
+
+  get waiting() { return this.due.length > 0; }
+
+  spawn(players: Player[], now: number) {
+    const before = this.active.length;
+    const occupied = [...pickups, ...players.filter(p => !p.dead && !p.spectating), ...this.active];
+    for (let attempt = 0; attempt < 40 && this.due.some(time => time <= now); attempt++) {
+      const x = 64 + Math.random() * (arenaWidth - 128);
+      const y = 64 + Math.random() * (arenaHeight - 128);
+      if (walls.some(w => x >= w.x - 48 && x <= w.x + w.width + 48 &&
+          y >= w.y - 48 && y <= w.y + w.height + 48)) continue;
+      if (occupied.some(p => Math.hypot(x - p.x * arenaWidth, y - p.y * arenaHeight) < 96)) continue;
+      const pack = { x: x / arenaWidth, y: y / arenaHeight };
+      this.active.push(pack);
+      occupied.push(pack);
+      this.due.splice(this.due.findIndex(time => time <= now), 1);
+    }
+    return this.active.length !== before;
+  }
+
+  collect(p: Player, from: Point, now: number) {
+    if (p.dead || p.spectating || p.hp >= maxHp) return false;
+    const index = this.active.findIndex(pack => crosses(p, from, pack));
+    if (index < 0) return false;
+    p.hp++;
+    this.active.splice(index, 1);
+    this.due.push(now + 8000 + Math.random() * 6000);
+    return true;
+  }
+}
+
+export function collect(p: Player, from: Point, returns: number[], now: number) {
+  if ((p.refillAt ?? 0) <= now) return false;
   for (const [i, pickup] of pickups.entries()) {
-    if (returns[i] > now) continue;
-    const x = (pickup.x - from.x) * arenaWidth, y = (pickup.y - from.y) * arenaHeight;
-    const t = length2 ? Math.max(0, Math.min(1, (x * dx + y * dy) / length2)) : 0;
-    if (Math.hypot(x - t * dx, y - t * dy) > 22) continue;
+    if (returns[i] > now || !crosses(p, from, pickup)) continue;
     returns[i] = now + pickupTime;
     delete p.refillAt;
     return true;
@@ -117,7 +155,8 @@ export function start(players: Player[], now: number): Match {
     delete p.dodgeReady;
     delete p.dead;
     delete p.ready;
-    delete p.clashed;
+    p.hp = maxHp;
+    p.aim = p.heading;
   }
   return { phase: "live", ends: now + roundTime, alive };
 }
@@ -135,9 +174,9 @@ export function advanceBot(bot: Player, roster: Player[], now: number) {
     dy = y;
   }
   if (!Number.isFinite(distance)) return false;
-  // Arc around the nearest opponent, then commit to a straight charge.
-  const retreat = (bot.ready ?? 0) > now;
+  bot.aim = Math.atan2(dy, dx);
   const block = obstruction(bot, dx / arenaWidth, dy / arenaHeight);
+  const retreat = !block && distance < 135;
   if (block && !retreat) {
     // Follow the obstructing face toward the shorter detour.
     const { left, right, top, bottom } = block.wall;
@@ -147,7 +186,7 @@ export function advanceBot(bot: Player, roster: Player[], now: number) {
     dy = ((block.vertical ? goUp : dy > 0) ? top - .02 : bottom + .02) * arenaHeight - bot.y * arenaHeight;
   }
   const turn = Math.atan2(dy, dx) + (retreat ? Math.PI :
-    !block && distance > 125 ? .72 * Math.sin(now / 600 + Number(bot.id.slice(1)) * 2) : 0);
+    !block && distance < 340 ? 1.35 : !block ? .72 * Math.sin(now / 600 + Number(bot.id.slice(1)) * 2) : 0);
   // Steer continuously instead of flipping between adjacent WASD directions.
   const facing = bot.heading ?? turn;
   const delta = Math.atan2(Math.sin(turn - facing), Math.cos(turn - facing));
@@ -155,8 +194,7 @@ export function advanceBot(bot: Player, roster: Player[], now: number) {
   if (!block && !retreat && obstruction(bot, 48 * Math.cos(angle) / arenaWidth, 48 * Math.sin(angle) / arenaHeight)) {
     angle = Math.atan2(dy, dx);
   }
-  const boost = !block && !retreat && Math.abs(delta) < .35 && distance < 140 && Math.random() < .1;
-  return move(bot, Math.cos(angle), Math.sin(angle), now, boost);
+  return move(bot, Math.cos(angle), Math.sin(angle), now, false);
 }
 
 export function finish(match: Match, players: Player[], now: number) {
@@ -170,65 +208,58 @@ export function finish(match: Match, players: Player[], now: number) {
   }
 }
 
-// Project actual displacement onto the line between cursors. A glancing
-// approach contributes less than a direct charge at the same speed.
-function closingSpeed(from: Point, to: Point, rival: Point) {
-  const x = (rival.x - from.x) * arenaWidth, y = (rival.y - from.y) * arenaHeight;
-  return ((to.x - from.x) * arenaWidth * x + (to.y - from.y) * arenaHeight * y) /
-    Math.max(.001, Math.hypot(x, y));
+export function fire(p: Player, id: number, now: number): Missile | undefined {
+  if (p.dead || p.spectating || dodging(p, now) || (p.ready ?? 0) > now) return;
+  p.ready = now + (p.bot ? 1450 : cooldown);
+  return { id, actor: p.id, name: p.name, team: p.team, x: p.x, y: p.y,
+    angle: p.aim ?? p.heading ?? (p.team ? Math.PI : 0) };
 }
 
-function repel(p: Player, from: Point, other: Point, now: number) {
-  const angle = heading(other, from);
-  Object.assign(p, travel(from, Math.cos(angle) * 36, Math.sin(angle) * 36));
-  p.ready = now + clashCooldown;
-  p.clashed = true;
-  delete p.burstUntil;
+// Sweep relative to the moving tank so a fast crossing still counts.
+function contact(m: Missile, dx: number, dy: number, p: Player, from: Point) {
+  const x = (m.x - from.x) * arenaWidth, y = (m.y - from.y) * arenaHeight;
+  const vx = (dx + from.x - p.x) * arenaWidth, vy = (dy + from.y - p.y) * arenaHeight;
+  const c = x*x + y*y - (tankRadius + 4) ** 2;
+  if (c <= 0) return 0;
+  const a = vx*vx + vy*vy, b = x*vx + y*vy;
+  const disc = b*b - a*c;
+  return b < 0 && disc >= 0 ? c / (-b + Math.sqrt(disc)) : Infinity;
 }
 
-export function collisions(match: Match, players: Player[], previous: Map<Player, Point>, now: number) {
+export function simulate(match: Match, players: Player[], previous: Map<Player, Point>, missiles: Missile[], now: number) {
   const plays: Play[] = [];
   if (match.phase !== "live" || now >= match.ends) return plays;
-  const contacts: { actor: Player; target: Player; at: number; clash: boolean; duel: boolean }[] = [];
-  const active = players.filter(p => !p.dead && !p.spectating && !dodging(p, now));
-  for (let i = 0; i < active.length; i++) {
-    const a = active[i], fromA = previous.get(a) ?? a;
-    for (const b of active.slice(i + 1)) {
-      if (a.team === b.team) continue;
-      const fromB = previous.get(b) ?? b;
-      const ab = (a.ready ?? 0) > now ? Infinity : impact(fromA, a, b, fromB);
-      const ba = (b.ready ?? 0) > now ? Infinity : impact(fromB, b, a, fromA);
-      const at = Math.min(ab, ba);
-      if (at === Infinity) continue;
-      const duel = ab !== Infinity && ba !== Infinity;
-      const powerA = closingSpeed(fromA, a, fromB), powerB = closingSpeed(fromB, b, fromA);
-      const clash = duel && Math.abs(powerA - powerB) <= .08 * Math.max(powerA, powerB);
-      const wins = duel ? powerA >= powerB : ab < ba;
-      contacts.push({ actor: wins ? a : b, target: wins ? b : a, at, clash, duel });
+  let kept = 0;
+  for (const m of missiles) {
+    const dx = Math.cos(m.angle) * 600 * tick / 1000 / arenaWidth;
+    const dy = Math.sin(m.angle) * 600 * tick / 1000 / arenaHeight;
+    let at = obstruction(m, dx, dy, missileWalls)?.at ?? Infinity;
+    let target: Player | undefined;
+    for (const p of players) {
+      if (p.team === m.team || p.dead || p.spectating || dodging(p, now)) continue;
+      const t = contact(m, dx, dy, p, previous.get(p) ?? p);
+      if (t <= 1 && t < at) {
+        at = t;
+        target = p;
+      }
     }
-  }
-  contacts.sort((a, b) => a.at - b.at);
-  const bounced = new Set<Player>();
-  for (const { actor, target, clash, duel } of contacts) {
-    if (actor.dead || target.dead || bounced.has(actor) || bounced.has(target) || (actor.ready ?? 0) > now) continue;
-    if (clash) {
-      const a = previous.get(actor)!, b = previous.get(target)!;
-      const hit = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
-      repel(actor, a, b, now);
-      repel(target, b, a, now);
-      bounced.add(actor);
-      bounced.add(target);
-      plays.push({ actor: actor.id, target: target.id, hit, clash: true });
+    m.x += dx * Math.min(at, 1);
+    m.y += dy * Math.min(at, 1);
+    if (at === Infinity) {
+      if (m.x >= 0 && m.x <= 1 && m.y >= 0 && m.y <= 1) missiles[kept++] = m;
       continue;
     }
-    plays.push({ actor: actor.id, target: target.id, hit: { x: target.x, y: target.y }, duel });
-    target.dead = true;
-    actor.ready = now + cooldown;
-    delete actor.clashed;
-    if (--match.alive[target.team] === 0) {
-      finish(match, players, now);
-      break;
+    if (target && --target.hp === 0) {
+      target.dead = true;
+      match.alive[target.team]--;
     }
+    plays.push({ actor: m.actor, name: m.name, team: m.team, target: target?.id,
+      hp: target?.hp, hit: { x: m.x, y: m.y } });
+  }
+  missiles.length = kept;
+  if (match.alive.includes(0)) {
+    missiles.length = 0;
+    finish(match, players, now);
   }
   return plays;
 }

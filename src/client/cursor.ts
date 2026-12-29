@@ -1,4 +1,4 @@
-import { arenaHeight, arenaWidth, boosting, tick, type Player, type Point } from "../protocol.ts";
+import { arenaWidth, boosting, tick, type Player, type Point } from "../protocol.ts";
 
 type Pose = Point & { angle: number };
 type Sample = Pose & { at: number };
@@ -53,14 +53,16 @@ export function motion() {
   };
 }
 
-export function createCursor(windows: boolean, size: number, local: boolean, tag: HTMLElement) {
+export function createTank(local: boolean, tag: HTMLElement) {
   const template = document.querySelector("template")!;
   const cursor = template.content.querySelector("svg")!.cloneNode(true) as SVGSVGElement;
-  cursor.querySelector(windows ? ".mac" : ".win")!.remove();
+  const field = document.getElementById("field")!;
+  const hull = cursor.querySelector<SVGGElement>(".hull")!;
+  const turret = cursor.querySelector<SVGGElement>(".turret")!;
+  const size = () => field.clientWidth / arenaWidth;
   cursor.classList.toggle("local", local);
-  document.body.append(cursor);
+  field.append(cursor);
 
-  const tipAngle = windows ? Math.atan2(-10, -4) : Math.atan2(-8.2, -3);
   const path = motion();
   const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
   const trail = new Set<SVGSVGElement>();
@@ -75,13 +77,13 @@ export function createCursor(windows: boolean, size: number, local: boolean, tag
 
   // Sample the displayed path so afterimages follow interpolated turns and wall slides.
   function leaveEcho(x: number, y: number) {
-    if (lastEcho && Math.hypot(x - lastEcho.x, y - lastEcho.y) < 4 * size) return;
+    if (lastEcho && Math.hypot(x - lastEcho.x, y - lastEcho.y) < 10 * size()) return;
     lastEcho = { x, y };
     const echo = cursor.cloneNode(true) as SVGSVGElement;
     echo.classList.remove("local");
     echo.classList.add("boost-echo");
     trail.add(echo);
-    document.body.append(echo);
+    field.append(echo);
     echo.animate([{ opacity: .48 }, { opacity: 0 }], { duration: 190, fill: "forwards" }).onfinish = () => {
       echo.remove();
       trail.delete(echo);
@@ -92,8 +94,9 @@ export function createCursor(windows: boolean, size: number, local: boolean, tag
     const { x, y, angle } = path.sample(now);
     tag.style.transform = `translate3d(${x}px,${y}px,0)`;
     tag.style.setProperty("--x", x + "px");
-    tag.classList.toggle("below", y < 28 + size * 13);
-    cursor.style.transform = `translate3d(${x - 12}px,${y - 12}px,0) rotate(${angle}rad) scale(${size})`;
+    tag.classList.toggle("below", y < 40 + size() * 24);
+    cursor.style.transform = `translate3d(${x - 12}px,${y - 12}px,0) scale(${size()})`;
+    hull.style.transform = `rotate(${angle}rad)`;
     if (now < trailUntil && !reducedMotion.matches) leaveEcho(x, y);
     frame = path.pending() ? requestAnimationFrame(draw) : 0;
   }
@@ -109,10 +112,8 @@ export function createCursor(windows: boolean, size: number, local: boolean, tag
         clearTrail();
       }
       if (tag.hidden) return;
-      const angle = p.heading === undefined ? 0 : Math.atan2(
-        Math.sin(p.heading) * innerHeight / arenaHeight,
-        Math.cos(p.heading) * innerWidth / arenaWidth
-      ) - tipAngle;
+      const angle = p.heading ?? 0;
+      if (!local || snap) turret.style.transform = `rotate(${p.aim ?? angle}rad)`;
       const now = performance.now();
       if (serverTime && boosting(p, serverTime)) {
         if (now >= trailUntil) lastEcho = undefined;
@@ -120,8 +121,11 @@ export function createCursor(windows: boolean, size: number, local: boolean, tag
       } else {
         trailUntil = 0;
       }
-      path.push({ x: p.x * innerWidth, y: p.y * innerHeight, angle }, now, serverTime, !!p.bot, snap);
+      path.push({ x: p.x * field.clientWidth, y: p.y * field.clientHeight, angle }, now, serverTime, !!p.bot, snap);
       if (!frame) draw(now);
+    },
+    aim(angle: number) {
+      turret.style.transform = `rotate(${angle}rad)`;
     },
     team(index: number) {
       cursor.dataset.team = String(index);

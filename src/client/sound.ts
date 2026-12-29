@@ -4,7 +4,7 @@ const effects = {
   boost: [180, 115, 860, .22],
   dodge: [115, 940, 210, .16],
   refill: [155, 610, 1820, 0],
-  clash: [145, 480, 265, .48],
+  fire: [155, 330, 56, .38],
   hit: [200, 205, 42, .75],
   down: [350, 335, 38, .52],
   start: [210, 320, 1120, .05],
@@ -36,7 +36,7 @@ export function setupSound(button: HTMLButtonElement) {
   let master: GainNode | undefined;
   const buffers = new Map<Effect, AudioBuffer>();
   let muted = false;
-  try { muted = localStorage.getItem("boxout-muted") === "true"; } catch { /* Storage is optional. */ }
+  try { muted = localStorage.getItem("tanks-muted") === "true"; } catch { /* Storage is optional. */ }
 
   function unlock() {
     if (muted || button.disabled) return;
@@ -80,7 +80,7 @@ export function setupSound(button: HTMLButtonElement) {
     button.blur();
     muted = !muted;
     paint();
-    try { localStorage.setItem("boxout-muted", String(muted)); } catch { /* Session only. */ }
+    try { localStorage.setItem("tanks-muted", String(muted)); } catch { /* Session only. */ }
     unlock();
     if (master) master.gain.value = muted ? 0 : .2;
     if (!muted) play("refill", .6);
