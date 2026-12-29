@@ -1,6 +1,7 @@
+import { randomName } from "./names";
 import { DurableObject } from "cloudflare:workers";
-import { advance, collect, collisions, finish, smallerTeam, start } from "./game";
-import { pickups, type Play, type Point, shieldTime, capacity, roomPattern, tick, type Player, type Update } from "../protocol";
+import { advance, collect, collisions, contested, finish, smallerTeam, start } from "./game";
+import { pickups, type Play, type Point, capacity, roomPattern, tick, type Player, type Update } from "../protocol";
 
 export default {
   fetch(request, _env, ctx) {
@@ -32,6 +33,10 @@ export class Room extends DurableObject {
     for (const socket of ctx.getWebSockets()) {
       if (socket.readyState === WebSocket.OPEN) {
         const player: Player = socket.deserializeAttachment();
+        if (!player.name) {
+          player.name = this.nextName();
+          socket.serializeAttachment(player);
+        }
         this.players.set(socket, player);
         // Resume numbering above active cursors after hibernation.
         if (Number.isSafeInteger(Number(player.id))) {
@@ -39,11 +44,25 @@ export class Room extends DurableObject {
         }
       }
     }
-    if (this.players.size > 1) this.restart();
+    if (contested(this.roster())) this.restart();
+  }
+
+  private nextName() {
+    return randomName(new Set(Array.from(this.players.values(), p => p.name)));
+  }
+
+  private roster() {
+    return [...this.players.values()].filter(p => !p.spectating);
+  }
+
+  private reconcile(changedRole = false) {
+    const playing = contested(this.roster());
+    if (playing !== (this.match.phase !== "practice")) this.restart();
+    else if (changedRole) this.sync();
   }
 
   private restart() {
-    const roster = [...this.players.values()];
+    const roster = this.roster();
     this.returns.fill(0);
     this.match = start(roster, Date.now());
     this.sync();
@@ -55,7 +74,7 @@ export class Room extends DurableObject {
     if (!this.match.ends) return;
     this.timer = setTimeout(() => {
       if (this.match.phase === "over") return this.restart();
-      finish(this.match, [...this.players.values()], Date.now());
+      finish(this.match, this.roster(), Date.now());
       this.sync();
       this.schedule();
     }, Math.max(0, this.match.ends - Date.now()));
@@ -78,10 +97,14 @@ export class Room extends DurableObject {
       return response;
     }
 
+    const params = new URL(request.url).searchParams;
+    const role = params.get("role");
     const player: Player = {
-      team: smallerTeam([...this.players.values()]),
+      team: role === "volt" ? 0 : role === "ember" ? 1 : smallerTeam(this.roster()),
+      spectating: role === "spectate",
       id: String(this.nextId++),
-      windows: new URL(request.url).searchParams.get("cursor") === "win",
+      name: this.nextName(),
+      windows: params.get("cursor") === "win",
       x: 0.1 + Math.random() * 0.8,
       y: 0.1 + Math.random() * 0.8,
     };
@@ -92,14 +115,26 @@ export class Room extends DurableObject {
       type: "welcome", match: this.match, returns: this.returns, now: Date.now(), id: player.id, players: [...this.players.values()],
     } satisfies Update));
     this.broadcast({ type: "move", players: [player] }, socket);
-    if (this.players.size === 2) this.restart();
+    this.reconcile();
     return response;
   }
 
   webSocketMessage(socket: WebSocket, message: string | ArrayBuffer) {
     const player = this.players.get(socket);
     const now = Date.now();
-    if (!player || typeof message !== "string" || !/^!?[0-9a-f]$/.test(message)) return;
+    if (!player || typeof message !== "string") return;
+    if (message === "volt" || message === "ember" || message === "spectate") {
+      const watching = message === "spectate";
+      const team = watching ? player.team : message === "volt" ? 0 : 1;
+      if (!!player.spectating === watching && player.team === team) return;
+      this.inputs.delete(player);
+      player.spectating = watching;
+      player.team = team;
+      delete player.burstUntil;
+      this.reconcile(true);
+      return;
+    }
+    if (player.spectating || !/^!?[0-9a-f]$/.test(message)) return;
     const held = parseInt(message.slice(-1), 16);
     const input = this.inputs.get(player);
     if (!held) {
@@ -133,7 +168,7 @@ export class Room extends DurableObject {
       }
       if (now >= input.until) this.inputs.delete(p);
     }
-    const plays = collisions(this.match, [...this.players.values()], previous, now);
+    const plays = collisions(this.match, this.roster(), previous, now);
     if (plays.length) {
       this.sync(plays);
       if (this.match.phase === "over") this.schedule();
@@ -153,16 +188,7 @@ export class Room extends DurableObject {
     this.players.delete(socket);
     this.inputs.delete(player);
     this.broadcast({ type: "leave", id: player.id });
-    const roster = [...this.players.values()];
-    if (roster.length < 2) return this.restart();
-    const team = smallerTeam(roster);
-    const majority = roster.filter(p => p.team !== team);
-    if (majority.length * 2 > roster.length + 1) {
-      const moved = majority.at(-1)!;
-      moved.team = team;
-      moved.shield = Date.now() + shieldTime;
-      this.sync();
-    }
+    this.reconcile();
   }
 
   webSocketError(socket: WebSocket) {

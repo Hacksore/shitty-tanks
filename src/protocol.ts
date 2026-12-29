@@ -1,6 +1,6 @@
 export const capacity = 100;
 export const tick = 50;
-export const keys = { KeyW: 1, KeyA: 2, KeyS: 4, KeyD: 8 } as const;
+export const keys = { KeyW: 1, KeyK: 1, KeyA: 2, KeyH: 2, KeyS: 4, KeyJ: 4, KeyD: 8, KeyL: 8 } as const;
 export const speed = 240;
 export const burstTime = 200;
 export const rechargeTime = 5000;
@@ -21,7 +21,7 @@ export const teams = ["Volt", "Ember"] as const;
 export type Team = 0 | 1;
 export type Point = { x: number; y: number };
 export type Player = Point & {
-  id: string; windows: boolean; team: Team;
+  id: string; name: string; windows: boolean; team: Team; spectating?: boolean;
   burstUntil?: number; refillAt?: number; heading?: number; shield?: number; ready?: number;
 };
 export type Match = { phase: "practice" | "live" | "over"; ends: number; score: [number, number] };

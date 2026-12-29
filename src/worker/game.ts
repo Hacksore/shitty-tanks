@@ -41,6 +41,10 @@ export function smallerTeam(players: Player[]): Team {
   return players.filter(p => p.team === 0).length > players.length / 2 ? 1 : 0;
 }
 
+export function contested(players: Player[]) {
+  return players.some(p => p.team !== players[0].team);
+}
+
 export function start(players: Player[], now: number): Match {
   for (const p of players) {
     delete p.refillAt;
@@ -48,7 +52,7 @@ export function start(players: Player[], now: number): Match {
     delete p.shield;
     delete p.ready;
   }
-  return players.length < 2
+  return !contested(players)
     ? { phase: "practice", ends: 0, score: [0, 0] }
     : { phase: "live", ends: now + roundTime, score: [0, 0] };
 }

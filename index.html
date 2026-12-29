@@ -28,6 +28,7 @@
   strong { display: block; font: italic 1000 23px/1 system-ui; letter-spacing: -1.5px; }
   strong b { color: var(--volt); }
   #identity, #mode { display: block; margin-top: 5px; font-size: 10px; text-transform: uppercase; letter-spacing: 1.5px; }
+  #identity { text-transform: none; letter-spacing: 0; font-size: 11px; }
   aside { top: 16px; right: 24px; color: var(--dim); text-align: right; font-size: 11px; }
   aside::before { content: "○ "; color: var(--dim); }
   aside.live::before { content: "● "; color: white; }
@@ -62,11 +63,11 @@
   #notice { bottom: 108px; color: white; font-weight: bold; text-shadow: 0 1px 5px black; }
   #banner { top: 42%; font: italic 900 clamp(18px,4vw,54px) system-ui; z-index: 5; text-shadow: 0 3px 24px black; }
   .tag { position: fixed; left: 0; top: 0; z-index: 1; }
-  .tag::after { content: var(--mark) attr(data-label); position: absolute; left: 14px; top: 12px;
+  .tag::after { content: attr(data-label); position: absolute; left: 0;
+    bottom: var(--gap, 16px); transform: translateX(clamp(calc(3px - var(--x)), -50%, calc(100vw - var(--x) - 100% - 3px)));
     font: bold 12px ui-monospace, monospace; white-space: nowrap; background: #090c12da; padding: 3px 5px; border-radius: 4px; }
   .tag.self::after { border: 1px solid currentColor; }
-  .tag.flip::after { left: auto; right: 14px; }
-  .tag.up::after { top: -30px; }
+  .tag.below::after { bottom: auto; top: var(--gap, 16px); }
   .tag.shield::before { content: ""; position: absolute; inset: -24px; border: 2px dashed;
     border-radius: 50%; opacity: .65; }
   .burst { position: fixed; z-index: 6; pointer-events: none; }
@@ -88,13 +89,25 @@
     .burst::before { display: none; }
     .burst::after { animation: none; }
   }
+  #roles { position: fixed; z-index: 7; right: 20px; bottom: 26px; display: flex; gap: 5px; }
+  #roles button { margin: 0; padding: 8px 10px; }
+  #roles button::before { content: var(--mark, ""); }
+  #roles button[aria-pressed="true"] { border-color: currentColor; box-shadow: inset 0 -2px currentColor; }
+  #roles b { font-weight: normal; }
+  .watching #boost { display: none; }
+  @media(max-width: 940px) {
+    #roles { bottom: 86px; right: 50%; transform: translateX(50%); white-space: nowrap; }
+    #roles button { padding: 7px; }
+    #notice { bottom: 125px; }
+  }
   @media(max-width: 760px) {
+    #identity { max-width: 46vw; font-size: 10px; }
     header { left: 10px; top: 14px; } strong { font-size: 16px; }
     aside { top: 10px; right: 10px; font-size: 10px; }
     section { top: 68px; } section > span { width: 108px; height: 36px; gap: 8px; }
     section b { font-size: 23px; } section > div { width: 82px; }
     body::before { inset: 120px 8px 84px; } body::after { top: 121px; }
-    #feed { bottom: 88px; left: 14px; max-width: 60vw; font-size: 10px; }
+    #feed { bottom: 150px; left: 14px; max-width: 60vw; font-size: 10px; }
     #feed div:nth-last-child(n+3) { display: none; } #notice { bottom: 128px; }
   }
 </style>
@@ -107,6 +120,11 @@
   <div><div id="clock"></div><small id="mode"></small></div>
   <span data-team="1"><b id="ember">0</b> <em>EMBER</em></span>
 </section>
+<nav class="game" id="roles" aria-label="Choose a team or spectate">
+  <button value="volt" data-team="0">Volt <b>0</b></button>
+  <button value="ember" data-team="1">Ember <b>0</b></button>
+  <button value="spectate">Spectate <b>0</b></button>
+</nav>
 <div id="feed" role="log" aria-label="Cursor activity"></div>
 <div class="game" id="banner"></div>
 <div class="game" id="notice" role="status"></div>

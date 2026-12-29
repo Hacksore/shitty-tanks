@@ -79,6 +79,32 @@ test("rooms sync, isolate players, enforce capacity and release seats", { timeou
   assert.equal(other.update.type, "welcome");
   assert.equal(other.update.players.length, 1);
 
+  const viewer = await join("other&role=spectate");
+  assert.equal(viewer.update.type, "welcome");
+  const viewerId = viewer.update.id;
+  const seat = viewer.update.players.find(p => p.id === viewerId)!;
+  assert.ok(seat.spectating);
+  assert.equal(viewer.update.match.phase, "practice");
+  viewer.socket.send("!8");
+  const check = await join("other&role=spectate");
+  assert.equal(check.update.type, "welcome");
+  const spectator = check.update.players.find(p => p.id === viewerId)!;
+  assert.equal(spectator.x, seat.x);
+  assert.equal(spectator.refillAt, undefined);
+  const switchRole = async (role: string, phase: string, team: number, watching = false) => {
+    const changed = waitFor(check.socket, u => u.type === "match" && u.match.phase === phase &&
+      u.players.some(p => p.id === viewerId && p.team === team && !!p.spectating === watching));
+    viewer.socket.send(role);
+    await changed;
+  };
+  await switchRole("volt", "practice", 0);
+  await switchRole("ember", "live", 1);
+  const observed = waitFor(check.socket, u => u.type === "move" &&
+    u.players.some(p => p.id === viewerId && p.x > seat.x));
+  viewer.socket.send("8");
+  await observed;
+  await switchRole("spectate", "practice", 1, true);
+
   const rest = await Promise.all(Array.from({ length: capacity - 2 }, () => join()));
   assert.equal(rest.filter(c => c.update.type === "full").length, 1);
   const left = waitFor(first.socket, u => u.type === "leave" && u.id === id);
@@ -87,5 +113,9 @@ test("rooms sync, isolate players, enforce capacity and release seats", { timeou
   const replacement = await join();
   assert.equal(replacement.update.type, "welcome");
   assert.equal(replacement.update.players.length, capacity);
+  const names = replacement.update.players.map(p => p.name);
+  assert.equal(new Set(names).size, capacity);
+  assert.ok(names.every(name => /^[A-Za-z]+ [A-Za-z]+$/.test(name)));
+  assert.equal(replacement.update.players.find(p => p.id === driver)?.name, first.update.players[0].name);
   assert.ok(!replacement.update.players.some(p => p.id === id));
 });

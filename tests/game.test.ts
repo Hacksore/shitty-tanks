@@ -4,7 +4,7 @@ import { advance, collect, collisions, start } from "../src/worker/game.ts";
 import { burstTime, rechargeTime, pickups, pickupTime, keys, arenaHeight, arenaWidth, speed, tick, cooldown, goal, impact, shieldTime, roundTime, type Player, type Team } from "../src/protocol.ts";
 
 function player(id: string, team: Team, x = .5): Player {
-  return { id, team, x, y: .5, windows: false };
+  return { id, name: id, team, x, y: .5, windows: false };
 }
 
 test("swept tip AABB catches tunneling and rejects near misses, idle and reverse motion", () => {
@@ -98,4 +98,9 @@ test("a bolt refills one crossing player, skips full bars and returns after eigh
   assert.equal(collect(a, from, returns, 100 + pickupTime), false);
   b.refillAt = 100 + pickupTime + rechargeTime;
   assert.ok(collect(b, from, returns, 100 + pickupTime));
+});
+
+test("Vim keys map to the same movement bits as WASD", () => {
+  assert.deepEqual([keys.KeyH, keys.KeyJ, keys.KeyK, keys.KeyL],
+                   [keys.KeyA, keys.KeyS, keys.KeyW, keys.KeyD]);
 });

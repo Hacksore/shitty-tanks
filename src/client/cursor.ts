@@ -12,6 +12,12 @@ export function createCursor(windows: boolean, size: number, local: boolean, tag
   return {
     move(p: Player, snap = false) {
       cancelAnimationFrame(frame);
+      tag.hidden = !!p.spectating;
+      cursor.style.display = p.spectating ? "none" : "";
+      if (p.spectating) {
+        placed = false;
+        return;
+      }
       const start = performance.now(), x0 = x, y0 = y;
       const tx = p.x * innerWidth, ty = p.y * innerHeight;
       const angle = p.heading === undefined ? 0 : Math.atan2(
@@ -23,8 +29,8 @@ export function createCursor(windows: boolean, size: number, local: boolean, tag
         x = x0 + (tx - x0) * t;
         y = y0 + (ty - y0) * t;
         tag.style.transform = `translate3d(${x}px,${y}px,0)`;
-        tag.classList.toggle("flip", x > innerWidth - 150);
-        tag.classList.toggle("up", y > innerHeight * .88);
+        tag.style.setProperty("--x", x + "px");
+        tag.classList.toggle("below", y < 28 + size * 13);
         cursor.style.transform = `translate3d(${x - 12}px,${y - 12}px,0) rotate(${angle}rad) scale(${size})`;
         if (t < 1) frame = requestAnimationFrame(draw);
       }

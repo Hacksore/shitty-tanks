@@ -33,6 +33,7 @@ export function paintBoost(me: Player, returns: number[], now: number, over: boo
   bolts.forEach((bolt, i) => {
     bolt.hidden = over || returns[i] > now;
   });
+  if (me.spectating) return;
   const remaining = Math.max(0, (me.refillAt ?? 0) - now);
   const percent = Math.max(0, 1 - remaining / rechargeTime);
   get("charge").style.transform = `scaleX(${percent})`;
@@ -58,6 +59,7 @@ export function explode(p: Point, team: Team) {
 
 export function avatar(player: Player, size: number, local = false) {
   const tag = layer("tag");
+  tag.style.setProperty("--gap", Math.max(16, 13 * size + 3) + "px");
   const cursor = createCursor(player.windows, size, local, tag);
   if (local) tag.classList.add("self");
   let lastTeam: Team | undefined;
@@ -66,6 +68,7 @@ export function avatar(player: Player, size: number, local = false) {
     move: cursor.move,
     paint(now: number) {
       const p = this.player;
+      if (p.spectating) return;
       if (p.team !== lastTeam) {
         lastTeam = p.team;
         tag.dataset.team = String(p.team);
@@ -74,8 +77,7 @@ export function avatar(player: Player, size: number, local = false) {
       tag.classList.toggle("boosting", boosting(p, now));
       const shield = (p.shield ?? 0) > now;
       tag.classList.toggle("shield", shield);
-      const name = p.id === "bot" ? "BOT" : (local ? "YOU " : "") + "#" + p.id;
-      const label = name + (shield ? " ◇" : "");
+      const label = local ? "YOU" : p.name;
       if (tag.dataset.label !== label) tag.dataset.label = label;
     },
     remove() {
@@ -85,21 +87,23 @@ export function avatar(player: Player, size: number, local = false) {
   };
 }
 
-export function scoreboard(match: Match, me: Player, now: number, ready: number) {
+export function scoreboard(match: Match, me: Player, now: number, ready: number, active: number) {
   const { phase, score, ends } = match;
   const secs = Math.max(0, Math.ceil((ends - now) / 1000));
   const solo = phase === "practice";
+  const waiting = solo && active !== 1;
   const over = phase === "over";
   const winner = score[0] === score[1] ? "Draw" : teams[score[0] > score[1] ? 0 : 1] + " wins";
-  write(get("clock"), solo ? "SOLO" : Math.floor(secs / 60) + ":" + String(secs % 60).padStart(2, "0"));
-  write(get("mode"), solo ? "Practice" : over ? "Rematch" : "First to " + goal);
+  write(get("clock"), waiting ? "WAIT" : solo ? "SOLO" : Math.floor(secs / 60) + ":" + String(secs % 60).padStart(2, "0"));
+  write(get("mode"), waiting ? "Lobby" : solo ? "Practice" : over ? "Rematch" : "First to " + goal);
   write(get("volt"), String(score[0]));
   write(get("ember"), String(score[1]));
-  write(get("identity"), teams[me.team] + "  /  #" + me.id);
-  if (get("identity").dataset.team !== String(me.team)) get("identity").dataset.team = String(me.team);
+  write(get("identity"), me.spectating ? "Spectating" : teams[me.team] + " / " + me.name);
+  const team = me.spectating ? "watch" : String(me.team);
+  if (get("identity").dataset.team !== team) get("identity").dataset.team = team;
   write(get("banner"), over ? winner + " · New round in " + secs : "");
-  write(get("hint"), over ? "Round complete" :
+  write(get("hint"), me.spectating ? "Spectating" : waiting ? "Waiting for an opponent" : over ? "Round complete" :
     ready > now ? "Reloading · " + ((ready - now) / 1000).toFixed(1) + "s" :
-    (me.shield ?? 0) > now ? "Shield active" : solo ? "WASD · Ram the bot tip-first" : "WASD · Ram rivals tip-first");
-  write(get("rules"), solo ? "Invite a rival to start a match" : "+2 per hit · Instant respawns");
+    (me.shield ?? 0) > now ? "Shield active" : solo ? "WASD / HJKL · Ram the bot tip-first" : "WASD / HJKL · Ram rivals tip-first");
+  write(get("rules"), me.spectating ? "Choose a team to play" : solo ? "Invite a rival to start a match" : "+2 per hit · Instant respawns");
 }

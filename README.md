@@ -13,7 +13,10 @@ Try `?cursor=win`,
 
 ## Box Out
 
-Steer with W, A, S and D. Release to stop. Crash tip-first into a rival to score
+Each connection gets a random name unique within the room. Your name appears
+in the header and other players see it above your cursor.
+
+Steer with WASD or Vim keys (H left, J down, K up, L right). Release to stop. Crash tip-first into a rival to score
 two points. The rival immediately respawns in open space with three seconds of
 protection, shown by a dashed ring. Successful impacts take 1.25 seconds to
 recharge. Volt uses blue squares and Ember
@@ -28,9 +31,12 @@ swept tip against each body in a shared 1280 × 800 arena. Display zoom and
 cursor size settings do not change the collision bounds.
 
 Play against the practice target while alone. Invite copies the room link.
-The second player starts a fresh Volt vs Ember match. Teams balance automatically.
+Choose Volt, Ember, or Spectate with the room controls. New players default to
+the smaller team. Set `?role=spectate`, `?role=volt` or `?role=ember` to join in
+that role. Spectators share the room capacity and cannot interact with gameplay.
+A match starts when both teams have players.
 Reach 16 points or lead after 90 seconds to win. Ties stand, and the next round
-starts after six seconds. Scores are temporary and reset when the room goes solo.
+starts after six seconds. Scores are temporary and reset when either team empties.
 
 ## Development
 
