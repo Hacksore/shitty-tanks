@@ -25,7 +25,7 @@ The team buttons show human seats taken.
 Steer with WASD, the arrow keys or Vim keys (H left, J down, K up, L right). Release to stop normal movement.
 Aim with the mouse and fire with **left click, Space or X**. Each tank holds three missiles.
 Shots are spaced 600 ms apart. An empty magazine reloads automatically
-in 1.8 seconds. Press **R** to reload early. The fire panel shows remaining
+in 1.8 seconds. Press **R** to reload early. The strip beneath your tank shows remaining
 shots and the reload countdown. Everyone can see a countdown beside a
 reloading tank’s name. Holding fire resumes shooting after reload.
 
@@ -63,7 +63,7 @@ kills. A finishing blow against the last opponent takes priority as a team kill.
 Press M or use the Sound button to toggle sound effects. Sound starts after
 your first key press or click. Your browser remembers the setting.
 
-The bottom hotbar shows missile, boost and jump availability. Rounds rotate
+The same strip shows boost and jump cooldowns and an active shield. Rounds rotate
 through Foundry, Glacier Pass, Sun Temple and Neon Circuit. The server generates
 new mirrored cover each round. Wooden crates crack and break after three hits,
 reinforced blocks take five, and stone blocks are permanent. All players see
@@ -91,7 +91,10 @@ can connect to each room, including spectators.
 ## Prompt submissions and host approval
 
 Anyone in the game can submit a suggestion using the bottom-right input.
-Shift+Enter inserts a plain newline, including inside a bullet list. Click
+Type a dash and a space at the start of a line to see a bullet. Enter continues
+the list, Tab indents and Shift+Tab outdents. Shift+Enter inserts a plain newline.
+Remote players’ unfinished drafts are saved in local storage per room until
+cleared or successfully submitted. Click
 Submit or press Ctrl+Enter / ⌘+Enter to send it for review. Your prompt queue
 shows the last 50 submissions in this tab, survives refresh, and tracks each
 as pending, approved or rejected. Approval means Codex accepted the queued

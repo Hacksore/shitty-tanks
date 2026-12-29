@@ -426,7 +426,7 @@ window.addEventListener("pageshow", () => {
 });
 
 // Only list syntax is interpreted. Drafts from other players are always text.
-const bulletLine = /^( *)([-*+]) +(.*)$/;
+const bulletLine = /^( *)([-*+•]) +(.*)$/;
 function renderMarkdown(container: HTMLElement, text: string) {
   const nodes = document.createDocumentFragment();
   const lists: HTMLUListElement[] = [];
@@ -520,61 +520,60 @@ function submittedPrompts() {
   };
 }
 
-function setupComposer(input: HTMLTextAreaElement, form: HTMLFormElement) {
-  const preview = get("preview");
-  const toggle = get("togglePreview");
-  const bullet = document.querySelector<HTMLButtonElement>("#bullet")!;
-  const resize = () => {
-    if (input.hidden) return;
+function promptMarkdown(value: string) {
+  return value.replace(/^( *)•(?= )/gm, "$1-");
+}
+
+function setupComposer(input: HTMLTextAreaElement, form: HTMLFormElement, saveDraft: boolean) {
+  const key = "tank-prompt-draft:" + room;
+  function resize() {
     input.style.height = "auto";
     input.style.height = input.scrollHeight + "px";
-  };
-  input.addEventListener("input", resize);
+  }
+  function update() {
+    // One character per marker keeps the caret and selections in place.
+    const formatted = input.value.replace(/^( *)[-*+](?= )/gm, "$1•");
+    if (formatted !== input.value) {
+      const { selectionStart, selectionEnd, selectionDirection } = input;
+      input.value = formatted;
+      input.setSelectionRange(selectionStart, selectionEnd, selectionDirection);
+    }
+    resize();
+    if (!saveDraft) return;
+    try {
+      if (formatted) localStorage.setItem(key, promptMarkdown(formatted));
+      else localStorage.removeItem(key);
+    } catch { /* Editing still works when storage is unavailable. */ }
+  }
+  if (saveDraft) {
+    try { input.value = (localStorage.getItem(key) ?? "").slice(0, input.maxLength); }
+    catch { /* Storage is optional. */ }
+  }
+  update();
+  input.addEventListener("input", event => {
+    if (!(event instanceof InputEvent && event.isComposing)) update();
+  });
+  input.addEventListener("compositionend", update);
   window.addEventListener("resize", resize);
   new ResizeObserver(() => {
     root.style.setProperty("--prompt-height", form.offsetHeight + "px");
   }).observe(form);
 
-  function edit(focus: boolean) {
-    preview.hidden = true;
-    input.hidden = bullet.disabled = false;
-    toggle.setAttribute("aria-pressed", "false");
-    write(toggle, "Preview");
-    if (focus) input.focus();
-    resize();
-  }
-  toggle.onclick = () => {
-    if (input.hidden) return edit(true);
-    if (!input.value.trim()) return input.focus();
-    renderMarkdown(preview, input.value);
-    input.hidden = bullet.disabled = true;
-    preview.hidden = false;
-    toggle.setAttribute("aria-pressed", "true");
-    write(toggle, "Edit");
-  };
-
   function replace(start: number, end: number, value: string, select = false) {
     if (input.readOnly || input.value.length - (end - start) + value.length > input.maxLength) return;
     input.setRangeText(value, start, end, select ? "select" : "end");
-    input.focus();
-    resize();
+    update();
     if (input.selectionEnd === input.value.length) input.scrollTop = input.scrollHeight;
   }
-  function formatLines(mode: "toggle" | "indent" | "outdent") {
+  function indentLines(outdent: boolean) {
     const { value, selectionStart: from, selectionEnd: to } = input;
     const start = value.slice(0, from).lastIndexOf("\n") + 1;
     const next = value.indexOf("\n", to > from && value[to - 1] === "\n" ? to - 1 : to);
     const end = next < 0 ? value.length : next;
     const lines = value.slice(start, end).split("\n");
-    const listed = lines.every(line => bulletLine.test(line));
-    const result = lines.map(line => {
-      if (mode === "indent") return "  " + line;
-      if (mode === "outdent") return line.replace(/^ {1,2}/, "");
-      return listed ? line.replace(bulletLine, "$1$3") : bulletLine.test(line) ? line : line.replace(/^( *)/, "$1- ");
-    }).join("\n");
+    const result = lines.map(line => outdent ? line.replace(/^ {1,2}/, "") : "  " + line).join("\n");
     replace(start, end, result, lines.length > 1);
   }
-  bullet.onclick = () => formatLines("toggle");
   input.onkeydown = event => {
     if (event.isComposing || input.readOnly) return;
     if (event.key === "Enter" && event.shiftKey) {
@@ -594,26 +593,26 @@ function setupComposer(input: HTMLTextAreaElement, form: HTMLFormElement) {
     if (!match) return;
     if (event.key === "Tab" && !event.ctrlKey && !event.metaKey) {
       event.preventDefault();
-      formatLines(event.shiftKey ? "outdent" : "indent");
+      indentLines(event.shiftKey);
     } else if (event.key === "Enter" && !event.shiftKey && from === to && from > start + match[1].length + 1) {
       event.preventDefault();
       if (match[3].trim()) replace(from, to, "\n" + match[1] + match[2] + " ");
       else replace(start, start + line.length, "");
     }
   };
-  return () => edit(false);
+  return update;
 }
 
 {
   const form = document.querySelector<HTMLFormElement>("#prompts")!;
   const input = document.querySelector<HTMLTextAreaElement>("#prompt")!;
-  const resetComposer = setupComposer(input, form);
   const submissions = submittedPrompts();
   const state = get("queueState");
   const review = get("review");
   const draft = get("draft");
   const submit = document.querySelector<HTMLButtonElement>("#submitPrompt")!;
   const ownerPage = import.meta.env.DEV && ["localhost", "127.0.0.1", "[::1]"].includes(location.hostname);
+  const resetComposer = setupComposer(input, form, !ownerPage);
   let firstId: string | undefined;
   let deciding = false;
   let revision = 0;
@@ -675,7 +674,7 @@ function setupComposer(input: HTMLTextAreaElement, form: HTMLFormElement) {
   form.onkeyup = event => event.stopPropagation();
   form.onsubmit = async event => {
     event.preventDefault();
-    const text = input.value.trim();
+    const text = promptMarkdown(input.value).trim();
     if (!text || submit.disabled) return;
     submit.disabled = input.readOnly = true;
     try {

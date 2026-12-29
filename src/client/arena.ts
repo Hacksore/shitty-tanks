@@ -105,6 +105,8 @@ function countdown(ms: number) {
   return (Math.ceil(ms / 100) / 10).toFixed(1) + "s";
 }
 
+const hotbar = get("hotbar");
+
 function paintSlot(id: string, remaining: number, duration: number, active = false) {
   const slot = get(id);
   const cooling = remaining > 0 && !active;
@@ -117,15 +119,15 @@ export function paintHotbar(me: Player, returns: number[], now: number, over: bo
   bolts.forEach((bolt, i) => {
     bolt.hidden = over || returns[i] > now;
   });
-  get("hotbar").hidden = over;
-  if (over || me.spectating || me.dead) return;
+  hotbar.hidden = over || !!me.spectating || !!me.dead;
+  if (hotbar.hidden) return;
   const evade = (me.dodgeUntil ?? 0) - now;
   const ammo = ammoAt(me, now);
   const reload = (me.reloadUntil ?? 0) - now;
   const delay = (me.ready ?? 0) - now;
   paintSlot("missile", reload > 0 ? reload : Math.max(delay, evade),
     reload > 0 ? reloadTime : evade > delay ? dodgeTime : cooldown);
-  write(get("weapon"), reload > 0 ? "RELOAD" : "FIRE");
+  get("missile").classList.toggle("reloading", reload > 0);
   write(get("rounds"), `${ammo}/${magazineSize}`);
   get("ammo").querySelectorAll("i").forEach((pip, i) => pip.classList.toggle("loaded", i < ammo));
   paintSlot("boost", Math.max((me.refillAt ?? 0) - now, evade), evade > 0 && !me.refillAt ? dodgeTime : rechargeTime, boosting(me, now));
@@ -195,7 +197,10 @@ export function avatar(player: Player, local = false) {
     tag.prepend(guide);
   }
   const cursor = createTank(local, tag);
-  if (local) tag.classList.add("self");
+  if (local) {
+    tag.classList.add("self");
+    tag.append(hotbar);
+  }
   let lastTeam: Team | undefined;
   let shownAngle = player.heading ?? 0;
   let lastAim = 0;
@@ -231,7 +236,7 @@ export function avatar(player: Player, local = false) {
       tag.classList.toggle("dodging", dodging(p, now));
       tag.classList.toggle("shielded", !!p.shield);
       const remaining = (p.reloadUntil ?? 0) - now;
-      timer.hidden = !live || remaining <= 0;
+      timer.hidden = local || !live || remaining <= 0;
       if (!timer.hidden) {
         write(timer, "RELOAD " + countdown(remaining));
         timer.style.setProperty("--progress", String(Math.max(0, 1 - remaining / reloadTime)));
@@ -262,9 +267,9 @@ export function scoreboard(match: Match, me: Player, now: number) {
   write(get("winner"), winner);
   write(get("rematch"), "Next round in " + secs + "s");
   write(get("hint"), over ? "Round complete" : me.spectating ? "Spectating" :
-    me.dead ? "Eliminated · Watching" : dodging(me, now) ? "Jumping" : `${me.hp} / 3 HP${me.shield ? " · Shield active" : ""}`);
+    me.dead ? "Eliminated · Watching" : dodging(me, now) ? "Jumping" : `${me.hp} / 3 HP`);
   write(get("rules"), me.spectating ? "Choose a team to replace a bot" :
-    me.dead ? "Back next round" : "WASD / Arrows move · Mouse aim · Click / Space / X fire");
+    me.dead ? "Back next round" : "WASD / ↑↓←→ move · Click / Space / X fire · R reload · Shift boost · Q / E jump");
 }
 
 

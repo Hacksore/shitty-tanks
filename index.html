@@ -112,30 +112,27 @@
   #clock { font-size: 21px; }
   #mode, #rules { color: var(--dim); }
   footer { bottom: 10px; }
-  #hotbar { display: flex; gap: 5px; padding: 5px; margin: 7px auto 0; width: fit-content;
-    background: #0d131ef5; border: 1px solid #505e76; border-radius: 10px; box-shadow: 0 4px 16px #0008; }
-  .skill { position: relative; isolation: isolate; overflow: hidden; border: 1px solid currentColor;
-    border-radius: 5px; color: #ffcd80; display: grid; align-items: center; text-align: left;
-    grid-template-columns: 34px 1fr; width: 112px; padding: 5px; font-size: 11px; letter-spacing: .5px; }
-  #missile { width: 162px; grid-template-columns: 32px 1fr; }
-  #weapon { font-style: normal; }
-  #ammo { display: flex; align-items: center; gap: 3px; margin: 2px 0 4px; }
-  #ammo i { width: 12%; height: 8px; background: #404b5c; border-radius: 2px 5px 5px 2px; }
-  #ammo .loaded { background: currentColor; box-shadow: 0 0 5px #ffcd8055; }
-  #ammo small { margin: 0 0 0 auto; }
-  #rounds { margin-left: 3px; color: white; font-size: 10px; }
+  #hotbar { position: absolute; top: calc(var(--gap) + 3px); left: 0; display: flex;
+    transform: translateX(clamp(calc(2px - var(--x)), -50%, calc(100cqw - var(--x) - 100% - 2px)));
+    align-items: center; gap: 4px; padding: 3px 5px; width: max-content; white-space: nowrap;
+    font: bold 10px/1 ui-monospace, monospace; background: #080f1bf2; border: 1px solid #526078;
+    border-radius: 6px; box-shadow: 0 2px 5px #0008; }
+  .tag.below #hotbar { top: calc(var(--gap) + 32px); }
+  .tag.self { z-index: 3; }
+  .skill { position: relative; display: flex; gap: 3px; align-items: center; height: 14px; color: #ffcd80; }
+  .skill::after { content: ""; position: absolute; inset: auto 0 -2px; height: 2px; background: currentColor;
+    transform: scaleX(var(--charge)); transform-origin: left; }
+  .skill:not(.cooling)::after, .skill:not(.cooling) span, #missile.reloading #rounds, #missile:not(.reloading) span { display: none; }
+  #ammo { display: flex; gap: 2px; }
+  #ammo i { width: 5px; height: 10px; background: #404b5c; border-radius: 4px 4px 1px 1px; }
+  #ammo .loaded { background: currentColor; box-shadow: 0 0 4px #ffcd8055; }
+  #rounds { color: white; }
   #boost { color: #89ffc5; }
   #dodge { color: #dfb2ff; }
-  .skill::before, .skill::after { content: ""; position: absolute; inset: 0; z-index: -1;
-    background: currentColor; opacity: .12; transform: scaleY(var(--charge, 1)); transform-origin: bottom; }
-  .skill::after { top: auto; height: 3px; opacity: .95; transform: scaleX(var(--charge, 1)); transform-origin: left; }
-  .skill svg { position: static; grid-row: span 2; width: 26px; height: 26px; fill: currentColor; }
-  .skill small { color: #dae3ef; letter-spacing: 0; font-size: 10px; margin: 2px 0 3px; }
-  .skill b { display: flex; justify-content: space-between; }
-  .skill span { font-size: 10px; letter-spacing: 0; }
-  .skill.cooling { border-color: #465168; }
-  .cooling svg { opacity: .42; }
-  .cooling span { color: white; }
+  #hotbar svg { position: static; width: 14px; height: 14px; fill: currentColor; filter: none; }
+  #hotbar .cooling svg { opacity: .55; }
+  #shieldStatus { color: #75f6ff; }
+  .tag:not(.shielded) #shieldStatus { display: none; }
   .wall { position: fixed; box-sizing: border-box; border-radius: 5px; border: 1px solid #63758e;
     background: repeating-linear-gradient(-45deg, #253043 0 6px, #202b3d 6px 12px);
     box-shadow: inset 0 2px #859aba44, inset 0 -4px #111824, 0 3px 6px #0006; }
@@ -299,16 +296,8 @@
   }
   @media(max-width: 760px) {
     #field { top: calc(50% - 16px); }
-    .skill { width: min(26vw, 100px); grid-template-columns: 24px 1fr; font-size: 10px; padding: 4px; }
-    #missile { width: 29vw; max-width: 120px; grid-template-columns: 1fr; }
-    #missile svg { display: none; }
-    #ammo i { width: 11%; }
-    #ammo small { font-size: 8px; }
-    .skill svg { width: 20px; height: 20px; }
-    .skill small, .skill span { font-size: 9px; }
-    #hotbar { gap: 3px; padding: 3px; }
     #hint { font-size: 14px; }
-    #rules { font-size: clamp(9px, 2.7vw, 12px); }
+    #rules { font-size: clamp(9px, 2.7vw, 12px); white-space: normal; width: 94vw; }
     #identity { max-width: 46vw; font-size: 10px; }
     header { left: 10px; top: 14px; }
     aside { top: 10px; right: 10px; font-size: 10px; }
@@ -318,11 +307,7 @@
     #feed div:nth-last-child(n+3) { display: none; } #notice { bottom: 160px; }
   }
   @media(max-width: 420px) {
-    #ammo small { display: none; }
-    #ammo i { width: 18%; }
     #toggleScores { padding: 4px; font-size: 10px; }
-    .skill { grid-template-columns: 1fr; }
-    .skill svg { display: none; }
   }
   #prompts { pointer-events: auto; position: fixed; right: 20px; bottom: 12px; width: min(300px, 26vw); z-index: 8; }
   #prompts #review { position: absolute; bottom: calc(100% + 48px); right: 0; width: min(320px,90vw); box-sizing: border-box; padding: 10px; background: #101925; border: 1px solid #55677c; border-radius: 8px; }
@@ -338,14 +323,13 @@
   #composer { padding: 6px; border: 1px solid #475973; background: #0d141ff7; border-radius: 8px; }
   #composer:focus-within { border-color: #81b9ea; }
   #composer .actions { margin-top: 4px; }
+  #composer small { color: var(--dim); }
   #composer .actions button { padding: 4px 7px; font-size: 11px; }
   #composer .actions #submitPrompt { margin-left: auto; background: #193957; border-color: #396789; }
-  #composer .actions [aria-pressed=true] { color: #a5ffd0; }
-  #preview, #prompt { width: 100%; min-height: 3em; max-height: 19vh; box-sizing: border-box;
+  #prompt { display: block; width: 100%; min-height: 3em; max-height: 19vh; box-sizing: border-box;
     background: transparent; border: none; outline: none; color: white; font: inherit; line-height: 1.5;
     overflow: auto; padding: 0 3px; resize: none; user-select: text; touch-action: pan-y; }
   #prompt::placeholder { color: #8999b0; }
-  #prompt:not([hidden]) { display: block; }
   #prompts:focus-within { width: min(340px, 28vw); }
   #prompts button { margin: 0; }
   #history { margin-bottom: 8px; background: #0c141ff5; border: 1px solid #35465b; border-radius: 8px; }
@@ -403,11 +387,9 @@
   </div>
   <small id="queueState" role="status">Codex prompts · Host approval required</small>
   <div id="composer">
-    <textarea id="prompt" aria-label="Prompt for this Codex thread" rows="2" placeholder="Suggest a game change…&#10;Shift+Enter for a new line" maxlength="4000" required autocomplete="off"></textarea>
-    <div id="preview" class="markdown" hidden></div>
+    <textarea id="prompt" aria-label="Prompt for this Codex thread" rows="2" placeholder="Suggest a game change…&#10;- Start a list" maxlength="4000" required autocomplete="off"></textarea>
     <div class="actions">
-      <button type="button" id="bullet" title="Toggle bullets on selected lines">• List</button>
-      <button type="button" id="togglePreview" aria-pressed="false">Preview</button>
+      <small>Shift+Enter for a new line</small>
       <button id="submitPrompt" title="Submit for approval (Ctrl or ⌘ + Enter)">Submit</button>
     </div>
   </div>
@@ -429,22 +411,19 @@
 </div>
 <div class="game" id="notice" role="status"></div>
 <footer class="game"><div id="hint"></div><div id="rules"></div>
-  <div id="hotbar" role="group" aria-label="Abilities and cooldowns">
-    <div class="skill" id="missile">
-      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 14 12 5Q16 1 22 2Q23 8 19 12L10 19 9 15ZM5 16 8 19 2 22Z"/></svg>
-      <b><em id="weapon">FIRE</em><span></span></b>
-      <div id="ammo"><i></i><i></i><i></i><strong id="rounds">3/3</strong><small>R reload</small></div>
-    </div>
-    <div class="skill" id="boost">
-      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M11 2H21L14 10H20L5 23 10 14H4Z"/></svg>
-      <b>BOOST <span></span></b><small>SHIFT</small>
-    </div>
-    <div class="skill" id="dodge">
-      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12 12 2 22 12 19 15 12 8 5 15ZM5 18H19V22H5Z"/></svg>
-      <b>JUMP <span></span></b><small>Q / E</small>
-    </div>
-  </div>
 </footer>
+<div id="hotbar" role="group" aria-label="Ammo and abilities" hidden>
+  <div class="skill" id="missile" aria-label="Missile ammo and reload">
+    <div id="ammo"><i></i><i></i><i></i></div><strong id="rounds">3/3</strong><span></span>
+  </div>
+  <div class="skill" id="boost" aria-label="Boost">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M11 2H21L14 10H20L5 23 10 14H4Z"/></svg><span></span>
+  </div>
+  <div class="skill" id="dodge" aria-label="Jump">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12 12 2 22 12 19 15 12 8 5 15ZM5 18H19V22H5Z"/></svg><span></span>
+  </div>
+  <svg id="shieldStatus" viewBox="0 0 24 24" role="img" aria-label="Shield active"><path d="M12 1 22 5V11Q22 18 12 23Q2 18 2 11V5Z"/></svg>
+</div>
 <template>
 <svg width="24" height="24" viewBox="0 0 24 24" aria-hidden="true">
   <g class="hull" stroke="#08111d" stroke-width="2" stroke-linejoin="round">
