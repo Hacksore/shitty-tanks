@@ -50,7 +50,7 @@ export type Match = {
   phase: "live" | "over"; ends: number; alive: [number, number];
 };
 export type Missile = Point & { id: number; actor: string; name: string; team: Team; angle: number };
-export type Play = { actor: string; name: string; team: Team; target?: string; hit: Point; angle: number; blocked?: boolean; hp?: number };
+export type Play = { actor: string; name: string; team: Team; target?: string; hit: Point; angle: number; blocked?: boolean; hp?: number; teamWipe?: boolean };
 export type Update =
   | { type: "welcome"; id: string; players: Player[]; missiles: Missile[]; match: Match; now: number; packs: Pack[]; returns: number[] }
   | { type: "match"; players: Player[]; missiles: Missile[]; match: Match; now: number; packs: Pack[]; returns: number[]; plays?: Play[] }

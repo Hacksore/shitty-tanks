@@ -123,6 +123,7 @@ test("three separate hits eliminate a tank, ignoring allies and enforcing reload
     if (shots.length) plays.push(...simulate(match, roster, new Map(), shots, now + tick));
     assert.ok(Math.abs((b.x - .54) * arenaWidth - Math.min(i + 1, 2) * 14) < 1e-6);
     assert.equal(plays[0].target, b.id);
+    assert.equal(!!plays[0].teamWipe, i === 2);
     assert.equal(shots.length, 0);
     assert.equal(ally.hp, 3);
     assert.equal(b.hp, 2 - i);

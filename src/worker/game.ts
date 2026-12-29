@@ -311,7 +311,7 @@ export function simulate(match: Match, players: Player[], previous: Map<Player, 
       pushes.set(target, push);
     }
     plays.push({ angle: m.angle, actor: m.actor, name: m.name, team: m.team, target: target?.id,
-      blocked, hp: target?.hp, hit: { x: m.x, y: m.y } });
+      teamWipe: target?.dead && match.alive[target.team] === 0, blocked, hp: target?.hp, hit: { x: m.x, y: m.y } });
   }
   // Resolve the whole volley against the same movement paths before applying recoil.
   for (const [tank, push] of pushes) {

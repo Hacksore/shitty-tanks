@@ -1,3 +1,20 @@
+import type { Play } from "../protocol";
+
+const callouts = { double: 0, triple: 2.5, wipe: 5 };
+
+export function createStreak() {
+  let last = -Infinity;
+  let count = 0;
+  return (event: Pick<Play, "actor" | "target" | "hp" | "teamWipe">, id: string, now: number) => {
+    if (event.hp !== 0 || event.actor !== id || !event.target || event.target === id) return;
+    count = now - last <= 6000 ? count + 1 : 1;
+    last = now;
+    if (event.teamWipe) return "wipe";
+    if (count === 2) return "double";
+    if (count === 3) return "triple";
+  };
+}
+
 // Short pulse sweeps and sample-and-hold noise at a deliberately low sample rate.
 const rate = 16000;
 const effects = {
@@ -35,6 +52,8 @@ export function setupSound(button: HTMLButtonElement) {
   let context: AudioContext | undefined;
   let master: GainNode | undefined;
   const buffers = new Map<Effect, AudioBuffer>();
+  let voice: AudioBuffer | undefined;
+  let voiceEnd = 0;
   let muted = false;
   try { muted = localStorage.getItem("tanks-muted") === "true"; } catch { /* Storage is optional. */ }
 
@@ -46,6 +65,11 @@ export function setupSound(button: HTMLButtonElement) {
         master = context.createGain();
         master.gain.value = .2;
         master.connect(context.destination);
+        const audio = context;
+        void fetch("/announcer.mp3?v=1").then(response => response.arrayBuffer())
+          .then(bytes => audio.decodeAudioData(bytes))
+          .then(buffer => { voice = buffer; })
+          .catch(error => console.warn("Announcer unavailable", error));
       }
       if (context.state !== "running") void context.resume().catch(() => {});
     } catch {
@@ -71,6 +95,21 @@ export function setupSound(button: HTMLButtonElement) {
     source.start(context.currentTime + delay);
   }
 
+  let streak = createStreak();
+  function resetStreak() { streak = createStreak(); }
+
+  function announce(event: Play, id: string, now: number) {
+    const call = streak(event, id, now);
+    if (!call || muted || document.hidden || !voice || !master || context?.state !== "running") return;
+    const source = context.createBufferSource();
+    source.buffer = voice;
+    source.connect(master);
+    // The recording contains three calls spaced 2.5 seconds apart.
+    const start = Math.max(voiceEnd, context.currentTime + .14);
+    source.start(start, callouts[call], 2);
+    voiceEnd = start + 1.85;
+  }
+
   function paint() {
     button.textContent = muted ? "Sound off" : "Sound on";
     button.setAttribute("aria-pressed", String(!muted));
@@ -91,5 +130,5 @@ export function setupSound(button: HTMLButtonElement) {
     if (event.code === "KeyM") button.click();
     else unlock();
   });
-  return play;
+  return { play, announce, resetStreak };
 }

@@ -54,16 +54,18 @@ export function renderMap(map: Battlefield, reset: boolean) {
 }
 
 let incomingTimer = 0;
-export function announceHit(event: Play, victim: Player, me: Player) {
+export function announceDeath(event: Play, victim: Player, me: Player, shooterBot: boolean) {
+  if (shooterBot && victim.bot) return;
   const row = document.createElement("div");
   function label(id: string, name: string, team: Team) {
     const node = document.createElement("b");
     node.dataset.team = String(id === me.id ? me.team : team);
     node.classList.toggle("self", id === me.id);
+    node.classList.toggle("bot", !!(id === victim.id ? victim.bot : shooterBot));
     node.textContent = name;
     return node;
   }
-  const action = event.blocked ? " broke shield " : event.hp ? " hit " : " eliminated ";
+  const action = " eliminated ";
   row.append(label(event.actor, event.name, event.team), action, label(victim.id, victim.name, victim.team));
   const feed = get("combat");
   feed.prepend(row);
@@ -72,9 +74,10 @@ export function announceHit(event: Play, victim: Player, me: Player) {
   if (victim.id !== me.id) return;
   const notice = get("incoming");
   clearTimeout(incomingTimer);
-  notice.replaceChildren(event.blocked ? "Shield broken by " : event.hp ? "Hit by " : "Eliminated by ",
-    label(event.actor, event.name, event.team), event.hp ? " · " + event.hp + " HP" : "");
-  incomingTimer = window.setTimeout(() => notice.replaceChildren(), 1250);
+  const title = document.createElement("strong");
+  title.textContent = "Eliminated";
+  notice.replaceChildren(title, "by ", label(event.actor, event.name, event.team));
+  incomingTimer = window.setTimeout(() => notice.replaceChildren(), 1700);
 }
 
 const packs: HTMLElement[] = [];
@@ -161,8 +164,8 @@ export function impactEffect(play: Play, victim?: Player, self = false) {
   const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
   if (!reduced) {
     if (lethal && self) {
-      get("field").animate(["0 0", "-10px 5px", "8px -7px", "-6px -3px", "5px 4px",
-        "-3px 2px", "2px -1px", "0 0"].map(translate => ({ translate })), { duration: 340 });
+      get("field").animate(["0 0", "-15px 8px", "12px -9px", "-10px -5px", "7px 6px",
+        "-3px 2px", "2px -1px", "0 0"].map(translate => ({ translate })), { duration: 410 });
     }
     const count = lethal ? 30 : 11;
     for (let i = 0; i < count; i++) {

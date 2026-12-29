@@ -1,13 +1,15 @@
 import type { Effect } from "./sound";
-import { announceHit, leaderboard, avatar, renderPacks, renderMissiles, renderMap, impactEffect, paintHotbar, get, log, scoreboard, write } from "./arena";
+import { announceDeath, leaderboard, avatar, renderPacks, renderMissiles, renderMap, impactEffect, paintHotbar, get, log, scoreboard, write } from "./arena";
 import { type Decision, canFire, type Dodge, heading, type Point, capacity, teamSize, roomPattern, tick, type Match, type Player, keys, teams, type Update } from "../protocol";
 
 // Audio is optional. Start networking even if the sound module fails to load.
 const soundButton = document.querySelector<HTMLButtonElement>("#sound")!;
 let play: (effect: Effect, volume?: number, delay?: number) => void = () => {};
+let audio: ReturnType<typeof import("./sound").setupSound> | undefined;
 soundButton.disabled = true;
 void import("./sound").then(({ setupSound }) => {
-  play = setupSound(soundButton);
+  audio = setupSound(soundButton);
+  play = audio.play;
   soundButton.disabled = false;
 }).catch(error => {
   soundButton.textContent = "No audio";
@@ -198,6 +200,10 @@ function updateRoom(update: Update) {
       const relocated = newRound || view.player.team !== p.team;
       if (self) {
         local = view;
+        if (relocated || !!view.player.spectating !== !!p.spectating) {
+          audio?.resetStreak();
+          get("incoming").replaceChildren();
+        }
         if (view.player.team !== p.team && !p.spectating) {
           release();
           role = teams[p.team].toLowerCase();
@@ -238,22 +244,18 @@ function updateRoom(update: Update) {
     }
     if (update.type === "match") {
       for (const event of update.plays ?? []) {
-        const { actor, target, name, team, hp, blocked } = event;
-        impactEffect(event, target ? players.get(target)?.player : undefined, !!target && target === local?.player.id);
-        if (!target) continue;
-        const victim = players.get(target)!.player;
-        announceHit(event, victim, local!.player);
-        const self = target === local?.player.id;
-        if (blocked) {
-          play("dodge", self || actor === local?.player.id ? .9 : .25);
-          if (self) flash("Shield absorbed the hit");
-          else if (actor === local?.player.id) flash("Enemy shield broken");
-          continue;
-        }
-        play(!hp ? "down" : "hit", self || actor === local?.player.id ? 1 : .35);
-        if (!hp) log(`${name} eliminated ${players.get(target)!.player.name}`, team);
-        if (actor === local?.player.id) flash(hp ? `Hit · ${hp} HP left` : "Tank destroyed!");
-
+        const { actor, target, hp, blocked } = event;
+        const victim = target ? players.get(target)?.player : undefined;
+        const me = local?.player;
+        const self = !!target && target === me?.id;
+        impactEffect(event, victim, self);
+        if (!victim || !me) continue;
+        const involved = self || actor === me.id;
+        if (blocked) play("dodge", involved ? .9 : .25);
+        else play(hp === 0 ? "down" : "hit", involved ? 1 : .35);
+        if (hp !== 0) continue;
+        announceDeath(event, victim, me, !!players.get(actor)?.player.bot);
+        audio?.announce(event, me.id, update.now);
       }
     }
   }

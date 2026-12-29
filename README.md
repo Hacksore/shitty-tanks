@@ -52,8 +52,10 @@ Tap Q or E to jump 104 units in your movement direction, or along your last
 heading when stopped. For 180 ms you cannot shoot or be hit. Jump recharges
 in 2.5 seconds. Boost and jump cannot overlap.
 
-The top-right feed shows missile hits, including shield breaks. When you take
-a hit, the center alert shows the attacker.
+The top-right feed only shows eliminations involving a human. Your own death
+triggers a glowing center alert and screen shake (unless reduced motion is on).
+Only you hear your double and triple kills, with up to six seconds between
+kills. A finishing blow against the last opponent takes priority as a team kill.
 
 Press M or use the Sound button to toggle sound effects. Sound starts after
 your first key press or click. Your browser remembers the setting.
@@ -86,6 +88,12 @@ can connect to each room, including spectators.
 ## Prompt submissions and host approval
 
 Anyone in the game can submit a suggestion using the bottom-right input.
+Shift+Enter inserts a plain newline, including inside a bullet list. Click
+Submit or press Ctrl+Enter / ⌘+Enter to send it for review. Your prompt queue
+shows the last 50 submissions in this tab, survives refresh, and tracks each
+as pending, approved or rejected. Approval means Codex accepted the queued
+prompt for processing. The server retains the latest 1,000 decision receipts.
+
 Drafts from all rooms share one private inbox per environment. It holds up to
 50 drafts of 4,000 characters each. Submitting a draft never sends it to Codex.
 

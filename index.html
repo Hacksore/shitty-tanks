@@ -152,9 +152,19 @@
     width: fit-content; font: 12px system-ui; box-shadow: 0 2px 6px #0005; }
   #combat b { font-size: 13px; }
   #combat .self { text-shadow: 0 0 9px currentColor; }
-  #incoming:not(:empty) { position: fixed; top: 42%; left: 50%; transform: translate(-50%,-50%);
-    z-index: 9; padding: 8px 16px; border-radius: 7px; background: #220f19de; border-bottom: 2px solid #ff687c;
-    color: white; font: 700 clamp(13px,1.5vw,20px) system-ui; white-space: nowrap; }
+  #combat b.bot { font-size: .92em; opacity: .68; }
+  #incoming:not(:empty) { position: fixed; top: 50%; left: 50%; transform: translate(-50%,-50%);
+    z-index: 9; width: 100%; padding: 6vh 0; text-align: center; pointer-events: none;
+    background: radial-gradient(ellipse closest-side, #120916ed, transparent);
+    color: white; font: 700 clamp(15px,1.7vw,24px) system-ui; text-shadow: 0 2px 5px #000; }
+  #incoming strong { display: block; text-transform: uppercase; letter-spacing: .045em;
+    font: italic 1000 clamp(28px,9vw,108px)/1.15 system-ui; color: #fff6ed;
+    text-shadow: 0 0 5px #ff674d, 0 0 18px #ff303c, 0 0 46px #ff003cbf, 0 5px 0 #8b162d; }
+  #incoming:not(:empty) ~ #banner { visibility: hidden; }
+  @media (prefers-reduced-motion: no-preference) {
+    #incoming strong { animation: knockout .32s ease-out; }
+    @keyframes knockout { from { transform: scale(1.23); opacity: 0; } }
+  }
   @media(max-width:760px) {
     #combat { top: 122px; right: 6px; }
     #combat div, #combat b { font-size: 10px; }
@@ -393,7 +403,7 @@
   <button value="ember" data-team="1">Ember <b>0</b></button>
   <button value="spectate">Spectate <b>0</b></button>
 </nav>
-<div id="combat" class="game" role="log" aria-label="Missile hits"></div>
+<div id="combat" class="game" role="log" aria-label="Eliminations"></div>
 <div id="incoming" class="game" role="status"></div>
 <div id="feed" role="log" aria-label="Battle activity"></div>
 <div class="game" id="banner" hidden>
