@@ -1,7 +1,7 @@
 import { randomName } from "./names";
 import { DurableObject } from "cloudflare:workers";
-import { advance, collect, collisions, contested, finish, smallerTeam, start } from "./game";
-import { pickups, type Play, type Point, capacity, roomPattern, tick, type Player, type Update } from "../protocol";
+import { advance, collect, collisions, advanceBot, finish, smallerTeam, start } from "./game";
+import { teamSize, roundTime, type Team, pickups, type Play, type Point, capacity, roomPattern, tick, type Player, type Update } from "../protocol";
 
 export default {
   fetch(request, _env, ctx) {
@@ -23,7 +23,10 @@ export class Room extends DurableObject {
   private players = new Map<WebSocket, Player>();
   private inputs = new Map<Player, { held: number; until: number; pending: boolean; boost: boolean }>();
   private returns = pickups.map(() => 0);
-  private moving = false;
+  private bots = new Set<Player>();
+  private eliminated = new Set<string>();
+  private nextBot = 1;
+  private loop?: ReturnType<typeof setTimeout>;
   private match = start([], 0);
   private timer?: ReturnType<typeof setTimeout>;
   private nextId = 1;
@@ -31,42 +34,68 @@ export class Room extends DurableObject {
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
     for (const socket of ctx.getWebSockets()) {
-      if (socket.readyState === WebSocket.OPEN) {
-        const player: Player = socket.deserializeAttachment();
-        if (!player.name) {
-          player.name = this.nextName();
-          socket.serializeAttachment(player);
-        }
-        this.players.set(socket, player);
-        // Resume numbering above active cursors after hibernation.
-        if (Number.isSafeInteger(Number(player.id))) {
-          this.nextId = Math.max(this.nextId, Number(player.id) + 1);
-        }
-      }
+      if (socket.readyState !== WebSocket.OPEN) continue;
+      const player: Player = socket.deserializeAttachment();
+      if (!player.name) player.name = this.nextName();
+      if (this.roster().filter(p => p.team === player.team).length >= teamSize) player.spectating = true;
+      this.players.set(socket, player);
+      if (Number.isSafeInteger(Number(player.id))) this.nextId = Math.max(this.nextId, Number(player.id) + 1);
     }
-    if (contested(this.roster())) this.restart();
+    if (this.players.size) this.restart();
+  }
+
+  private all() {
+    return [...this.players.values(), ...this.bots];
   }
 
   private nextName() {
-    return randomName(new Set(Array.from(this.players.values(), p => p.name)));
+    return randomName(new Set(this.all().map(p => p.name)));
   }
 
   private roster() {
-    return [...this.players.values()].filter(p => !p.spectating);
+    return this.all().filter(p => !p.spectating);
   }
 
-  private reconcile(changedRole = false) {
-    const playing = contested(this.roster());
-    if (playing !== (this.match.phase !== "practice")) this.restart();
-    else if (changedRole) this.sync();
+  private replaceWithBot(p: Player) {
+    this.bots.add({ ...p, bot: true, id: "b" + this.nextBot++, name: this.nextName() });
   }
 
-  private restart() {
-    const roster = this.roster();
+  private openSlot(team: Team) {
+    const available = [...this.bots].filter(p => p.team === team);
+    return available.find(p => !p.dead) ?? available[0];
+  }
+
+  private takeSlot(player: Player, slot: Player): Player {
+    this.bots.delete(slot);
+    if (slot.dead) this.eliminated.add(player.id);
+    return { ...slot, id: player.id, name: player.name, windows: player.windows, bot: false, spectating: false };
+  }
+
+  private restart(notify = true) {
+    this.inputs.clear();
+    this.eliminated.clear();
     this.returns.fill(0);
-    this.match = start(roster, Date.now());
-    this.sync();
+    for (const team of [0, 1] as const) {
+      const side = this.roster().filter(p => p.team === team);
+      for (let i = side.length; i < teamSize; i++) {
+        this.replaceWithBot({ team, id: "", name: "", windows: true, x: 0, y: 0 });
+      }
+      this.roster().filter(p => p.team === team).forEach((p, index) => {
+        p.x = team ? .86 : .14;
+        p.y = [.5, .25, .75][index];
+        p.heading = team ? Math.PI : 0;
+      });
+    }
+    this.match = start(this.roster(), Date.now());
+    if (notify) this.sync();
     this.schedule();
+    this.wake();
+  }
+
+  private wake() {
+    if (this.loop === undefined && this.match.phase === "live" && (this.bots.size || this.inputs.size)) {
+      this.loop = setTimeout(() => this.step(), tick);
+    }
   }
 
   private schedule() {
@@ -83,7 +112,7 @@ export class Room extends DurableObject {
   private sync(plays?: Play[]) {
     for (const [socket, p] of this.players) socket.serializeAttachment(p);
     this.broadcast({ type: "match", match: this.match, returns: this.returns, now: Date.now(),
-      players: [...this.players.values()], plays });
+      players: this.all(), plays });
   }
 
   fetch(request: Request) {
@@ -99,23 +128,32 @@ export class Room extends DurableObject {
 
     const params = new URL(request.url).searchParams;
     const role = params.get("role");
-    const player: Player = {
-      team: role === "volt" ? 0 : role === "ember" ? 1 : smallerTeam(this.roster()),
-      spectating: role === "spectate",
-      id: String(this.nextId++),
-      name: this.nextName(),
-      windows: params.get("cursor") === "win",
-      x: 0.1 + Math.random() * 0.8,
-      y: 0.1 + Math.random() * 0.8,
+    const team = role === "volt" ? 0 : role === "ember" ? 1 : smallerTeam(this.roster().filter(p => !p.bot));
+    let player: Player = {
+      team, spectating: role === "spectate",
+      id: String(this.nextId++), name: this.nextName(),
+      windows: params.get("cursor") === "win", x: .5, y: .5,
     };
+    const first = this.players.size === 0;
+    if (!first && !player.spectating) {
+      let slot = this.openSlot(team);
+      if (slot?.dead && role !== "volt" && role !== "ember") {
+        slot = [...this.bots].find(p => !p.dead) ?? slot;
+      }
+      if (slot) player = this.takeSlot(player, slot);
+      else player.spectating = true;
+    }
     this.ctx.acceptWebSocket(socket);
-    socket.serializeAttachment(player);
     this.players.set(socket, player);
+    if (first) this.restart(false);
+    socket.serializeAttachment(player);
     socket.send(JSON.stringify({
-      type: "welcome", match: this.match, returns: this.returns, now: Date.now(), id: player.id, players: [...this.players.values()],
+      type: "welcome", match: this.match, returns: this.returns, now: Date.now(), id: player.id, players: this.all(),
     } satisfies Update));
-    this.broadcast({ type: "move", players: [player] }, socket);
-    this.reconcile();
+    if (!first) {
+      if (player.spectating) this.broadcast({ type: "move", now: Date.now(), players: [player] }, socket);
+      else this.sync();
+    }
     return response;
   }
 
@@ -127,14 +165,20 @@ export class Room extends DurableObject {
       const watching = message === "spectate";
       const team = watching ? player.team : message === "volt" ? 0 : 1;
       if (!!player.spectating === watching && player.team === team) return;
+      const slot = watching ? undefined : this.openSlot(team);
+      if (!watching && (!slot || this.eliminated.has(player.id))) {
+        const reason = !slot ? "Team full" : "Eliminated · Wait for the next round";
+        socket.send(JSON.stringify({ type: "denied", reason } satisfies Update));
+        return;
+      }
       this.inputs.delete(player);
-      player.spectating = watching;
-      player.team = team;
-      delete player.burstUntil;
-      this.reconcile(true);
+      if (!player.spectating) this.replaceWithBot(player);
+      this.players.set(socket, slot ? this.takeSlot(player, slot) : { ...player, spectating: true });
+      this.sync();
+      this.wake();
       return;
     }
-    if (player.spectating || !/^!?[0-9a-f]$/.test(message)) return;
+    if (player.spectating || player.dead || this.match.phase !== "live" || !/^!?[0-9a-f]$/.test(message)) return;
     const held = parseInt(message.slice(-1), 16);
     const input = this.inputs.get(player);
     if (!held) {
@@ -145,41 +189,52 @@ export class Room extends DurableObject {
     }
     this.inputs.set(player, { held, until: now + 1000, pending: input?.pending ?? true,
       boost: message.startsWith("!") || !!input?.boost });
-    if (!this.moving) {
-      this.moving = true;
-      setTimeout(() => this.step(), tick);
-    }
+    this.wake();
   }
 
   private step() {
+    this.loop = undefined;
+    if (this.match.phase === "over" || !this.players.size) return;
     const now = Date.now();
+    const roster = this.roster();
     const previous = new Map<Player, Point>();
     let collected = false;
-    for (const [p, input] of this.inputs) {
-      if (input.pending || now < input.until) {
-        const from = { x: p.x, y: p.y };
-        const live = this.match.phase !== "over";
-        if (advance(p, input.held, now, live && input.boost)) {
-          previous.set(p, from);
-          if (live && collect(p, from, this.returns, now)) collected = true;
-        }
-        input.boost = false;
-        input.pending = false;
+    for (const p of roster) {
+      if (p.dead) continue;
+      const from = { x: p.x, y: p.y };
+      let moved;
+      if (p.bot) {
+        if (now < this.match.ends - roundTime + 1800) continue;
+        moved = advanceBot(p, roster, now);
+      } else {
+        const input = this.inputs.get(p);
+        if (!input) continue;
+        if (now >= input.until) this.inputs.delete(p);
+        if (!input.pending && now >= input.until) continue;
+        moved = advance(p, input.held, now, input.boost);
+        input.pending = input.boost = false;
       }
-      if (now >= input.until) this.inputs.delete(p);
+      if (moved) {
+        previous.set(p, from);
+        if (collect(p, from, this.returns, now)) collected = true;
+      }
     }
-    const plays = collisions(this.match, this.roster(), previous, now);
+    const plays = collisions(this.match, roster, previous, now);
     if (plays.length) {
+      for (const p of roster) {
+        if (!p.dead || p.bot) continue;
+        this.eliminated.add(p.id);
+        this.inputs.delete(p);
+      }
       this.sync(plays);
-      if (this.match.phase === "over") this.schedule();
+      this.schedule();
     } else if (previous.size) {
       for (const [socket, p] of this.players) {
         if (previous.has(p)) socket.serializeAttachment(p);
       }
-      this.broadcast({ type: "move", players: [...previous.keys()], returns: collected ? this.returns : undefined });
+      this.broadcast({ type: "move", now, players: [...previous.keys()], returns: collected ? this.returns : undefined });
     }
-    this.moving = this.inputs.size > 0;
-    if (this.moving) setTimeout(() => this.step(), tick);
+    this.wake();
   }
 
   webSocketClose(socket: WebSocket) {
@@ -187,8 +242,18 @@ export class Room extends DurableObject {
     if (!player) return;
     this.players.delete(socket);
     this.inputs.delete(player);
+    this.eliminated.delete(player.id);
+    if (!this.players.size) {
+      clearTimeout(this.timer ?? null);
+      clearTimeout(this.loop ?? null);
+      this.timer = this.loop = undefined;
+      this.bots.clear();
+      return;
+    }
+    if (!player.spectating) this.replaceWithBot(player);
     this.broadcast({ type: "leave", id: player.id });
-    this.reconcile();
+    if (!player.spectating) this.sync();
+    this.wake();
   }
 
   webSocketError(socket: WebSocket) {

@@ -16,11 +16,15 @@ Try `?cursor=win`,
 Each connection gets a random name unique within the room. Your name appears
 in the header and other players see it above your cursor.
 
-Steer with WASD or Vim keys (H left, J down, K up, L right). Release to stop. Crash tip-first into a rival to score
-two points. The rival immediately respawns in open space with three seconds of
-protection, shown by a dashed ring. Successful impacts take 1.25 seconds to
-recharge. Volt uses blue squares and Ember
-uses yellow triangles.
+Every round is **3v3**. Open a room alone to play alongside two bots against
+three bots. New arrivals replace bots, and bots take over disconnected players.
+The top scoreboard shows survivors. The team buttons show human seats taken.
+
+Steer with WASD or Vim keys (H left, J down, K up, L right). Release to stop.
+Crash tip-first into a rival to eliminate them for the round. After a hit,
+your attack takes 1.25 seconds to recharge. Eliminate the entire opposing
+team to win. At 90 seconds the team with more survivors wins, or the round
+ends in a draw. All six cursors return after a six-second intermission.
 
 Tap Shift or Space while moving to boost at 2.75× speed for 200 ms. The bar refills
 in five seconds. Run over a lightning bolt to refill instantly. Each bolt is shared
@@ -30,13 +34,12 @@ The server moves cursors at 240 arena units per second at 20 Hz. It checks the
 swept tip against each body in a shared 1280 × 800 arena. Display zoom and
 cursor size settings do not change the collision bounds.
 
-Play against the practice target while alone. Invite copies the room link.
-Choose Volt, Ember, or Spectate with the room controls. New players default to
-the smaller team. Set `?role=spectate`, `?role=volt` or `?role=ember` to join in
-that role. Spectators share the room capacity and cannot interact with gameplay.
-A match starts when both teams have players.
-Reach 16 points or lead after 90 seconds to win. Ties stand, and the next round
-starts after six seconds. Scores are temporary and reset when either team empties.
+Invite copies the room link. Choose Volt, Ember, or Spectate with the room
+controls, or use `?role=volt`, `?role=ember` or `?role=spectate`. Automatic
+placement prefers a living bot on the team with fewer humans. If only eliminated
+bots remain, you take a seat for the next round. When all six seats have humans,
+new arrivals spectate and can choose a team when a spot opens. Up to 100 people
+can connect to each room, including spectators.
 
 ## Development
 

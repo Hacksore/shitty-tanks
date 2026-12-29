@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { advance, collect, collisions, start } from "../src/worker/game.ts";
-import { burstTime, rechargeTime, pickups, pickupTime, keys, arenaHeight, arenaWidth, speed, tick, cooldown, goal, impact, shieldTime, roundTime, type Player, type Team } from "../src/protocol.ts";
+import { burstTime, rechargeTime, pickups, pickupTime, keys, arenaHeight, arenaWidth, speed, tick, cooldown, impact, roundTime, type Player, type Team } from "../src/protocol.ts";
 
 function player(id: string, team: Team, x = .5): Player {
   return { id, name: id, team, x, y: .5, windows: false };
@@ -20,27 +20,28 @@ test("swept tip AABB catches tunneling and rejects near misses, idle and reverse
   assert.ok(impact(from, actor, { x: .5, y: .6 }, { x: .5, y: .4 }) < 1);
 });
 
-test("a hit preserves the explosion site and immediately respawns a mobile, protected rival", () => {
-  const a = player("1", 0, .6), b = player("2", 1), c = player("3", 1, .55);
-  const players = [a, c, b];
+test("one life per seat, wipe ends the round and the next round restores all six", () => {
+  const players = Array.from({ length: 6 }, (_, i) => player(String(i), i < 3 ? 0 : 1, i < 3 ? .6 : .5));
+  players[4].x = .52;
+  players[5].x = .54;
   const match = start(players, 0);
-  const hit = (now: number) =>
-    collisions(match, players, new Map([[a, { x: .4, y: .5 }]]), now);
-  assert.deepEqual(hit(100), [{ actor: a.id, target: b.id, hit: { x: .5, y: .5 } }]);
-  assert.notEqual(b.x, .5);
-  assert.equal(b.shield, 100 + shieldTime);
-  assert.equal(advance(b, keys.KeyD), true);
-  assert.equal(a.ready, 100 + cooldown);
-  assert.deepEqual(hit(110), []);
-  c.x = .9;
-  b.x = b.y = .5;
-  assert.deepEqual(hit(2000), []);
-  assert.deepEqual(match.score, [2, 0]);
-  match.score[0] = goal - 2;
-  assert.equal(hit(3500)[0].target, b.id);
+  const hit = (actor: Player, now: number) =>
+    collisions(match, players, new Map([[actor, { x: .4, y: .5 }]]), now);
+  assert.equal(hit(players[0], 100)[0].target, "3");
+  assert.equal(players[3].dead, true);
+  assert.equal(advance(players[3], keys.KeyD), false);
+  assert.deepEqual(hit(players[3], 110), []);
+  assert.equal(players[0].ready, 100 + cooldown);
+  assert.deepEqual(hit(players[0], 110), []);
+  assert.equal(hit(players[1], 120)[0].target, "4");
+  assert.deepEqual(match.alive, [3, 1]);
+  assert.equal(match.phase, "live");
+  assert.equal(hit(players[2], 130)[0].target, "5");
+  assert.deepEqual(match.alive, [3, 0]);
   assert.equal(match.phase, "over");
-  assert.deepEqual(hit(5000), []);
-  assert.deepEqual(start(players, match.ends).score, [0, 0]);
+  assert.deepEqual(hit(players[0], 5000), []);
+  assert.deepEqual(start(players, match.ends).alive, [3, 3]);
+  assert.ok(players.every(p => !p.dead && !p.ready));
 });
 
 test("allies cannot score against each other", () => {
@@ -48,7 +49,7 @@ test("allies cannot score against each other", () => {
   const players = [a, b];
   const match = start(players, 0);
   assert.deepEqual(collisions(match, players, new Map([[a, { x: .4, y: .5 }]]), 100), []);
-  assert.deepEqual(match.score, [0, 0]);
+  assert.deepEqual(match.alive, [2, 0]);
 });
 
 test("no attacks after the timer expires", () => {

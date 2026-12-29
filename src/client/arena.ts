@@ -1,4 +1,4 @@
-import { boosting, pickups, rechargeTime, goal, teams, type Match, type Player, type Point, type Team } from "../protocol";
+import { boosting, pickups, rechargeTime, teams, type Match, type Player, type Point, type Team } from "../protocol";
 import { createCursor } from "./cursor";
 
 export const get = (id: string) => document.getElementById(id)!;
@@ -75,9 +75,7 @@ export function avatar(player: Player, size: number, local = false) {
         cursor.team(p.team);
       }
       tag.classList.toggle("boosting", boosting(p, now));
-      const shield = (p.shield ?? 0) > now;
-      tag.classList.toggle("shield", shield);
-      const label = local ? "YOU" : p.name;
+      const label = local ? "YOU" : p.name + (p.bot ? " · BOT" : "");
       if (tag.dataset.label !== label) tag.dataset.label = label;
     },
     remove() {
@@ -87,23 +85,23 @@ export function avatar(player: Player, size: number, local = false) {
   };
 }
 
-export function scoreboard(match: Match, me: Player, now: number, ready: number, active: number) {
-  const { phase, score, ends } = match;
+export function scoreboard(match: Match, me: Player, now: number) {
+  const { phase, alive, ends } = match;
   const secs = Math.max(0, Math.ceil((ends - now) / 1000));
-  const solo = phase === "practice";
-  const waiting = solo && active !== 1;
   const over = phase === "over";
-  const winner = score[0] === score[1] ? "Draw" : teams[score[0] > score[1] ? 0 : 1] + " wins";
-  write(get("clock"), waiting ? "WAIT" : solo ? "SOLO" : Math.floor(secs / 60) + ":" + String(secs % 60).padStart(2, "0"));
-  write(get("mode"), waiting ? "Lobby" : solo ? "Practice" : over ? "Rematch" : "First to " + goal);
-  write(get("volt"), String(score[0]));
-  write(get("ember"), String(score[1]));
+  const winner = alive[0] === alive[1] ? "Draw" : teams[alive[0] > alive[1] ? 0 : 1] + " wins";
+  write(get("clock"), Math.floor(secs / 60) + ":" + String(secs % 60).padStart(2, "0"));
+  write(get("mode"), over ? "Rematch" : "Alive");
+  write(get("volt"), String(alive[0]));
+  write(get("ember"), String(alive[1]));
   write(get("identity"), me.spectating ? "Spectating" : teams[me.team] + " / " + me.name);
   const team = me.spectating ? "watch" : String(me.team);
   if (get("identity").dataset.team !== team) get("identity").dataset.team = team;
   write(get("banner"), over ? winner + " · New round in " + secs : "");
-  write(get("hint"), me.spectating ? "Spectating" : waiting ? "Waiting for an opponent" : over ? "Round complete" :
-    ready > now ? "Reloading · " + ((ready - now) / 1000).toFixed(1) + "s" :
-    (me.shield ?? 0) > now ? "Shield active" : solo ? "WASD / HJKL · Ram the bot tip-first" : "WASD / HJKL · Ram rivals tip-first");
-  write(get("rules"), me.spectating ? "Choose a team to play" : solo ? "Invite a rival to start a match" : "+2 per hit · Instant respawns");
+  const reload = (me.ready ?? 0) - now;
+  write(get("hint"), over ? "Round complete" : me.spectating ? "Spectating" :
+    me.dead ? "Eliminated · Watching" : reload > 0 ? "Reloading · " + (reload / 1000).toFixed(1) + "s" :
+    "WASD / HJKL · Ram rivals tip-first");
+  write(get("rules"), me.spectating ? "Choose a team to replace a bot" :
+    me.dead ? "Back next round" : "3v3 · Last team standing");
 }

@@ -1,4 +1,57 @@
-import { arenaHeight, arenaWidth, tick, type Player } from "../protocol";
+import { arenaHeight, arenaWidth, tick, type Player, type Point } from "../protocol.ts";
+
+type Pose = Point & { angle: number };
+type Sample = Pose & { at: number };
+
+// A small playout buffer absorbs packet jitter without extrapolating past a hit.
+export function motion() {
+  const queue: Sample[] = [];
+  let stamp = 0;
+  function sample(now: number): Pose {
+    while (queue.length > 1 && queue[1].at <= now) queue.shift();
+    const [a, b] = queue;
+    if (!b || now <= a.at) return a;
+    const t = (now - a.at) / (b.at - a.at);
+    const turn = b.angle - a.angle;
+    return {
+      x: a.x + (b.x - a.x) * t,
+      y: a.y + (b.y - a.y) * t,
+      angle: a.angle + Math.atan2(Math.sin(turn), Math.cos(turn)) * t,
+    };
+  }
+  return {
+    sample,
+    clear() { queue.length = 0; },
+    pending() { return queue.length > 1; },
+    push(pose: Pose, now: number, serverTime: number, buffered: boolean, snap: boolean) {
+      const last = queue.at(-1);
+      if (!snap && last && last.x === pose.x && last.y === pose.y && last.angle === pose.angle) return;
+      const elapsed = serverTime - stamp;
+      stamp = serverTime;
+      if (snap || !last) {
+        queue.length = 0;
+        queue.push({ ...pose, at: now });
+        return;
+      }
+      if (!buffered || elapsed <= 0 || elapsed > 3 * tick || now >= last.at + tick * .5) {
+        // Local input stays responsive. Resume from the visible pose after a stall.
+        const current = sample(now);
+        queue.length = 0;
+        const start = buffered ? now + tick * .4 : now;
+        queue.push({ ...current, at: start }, { ...pose, at: start + tick });
+        return;
+      }
+      sample(now);
+      // Retain server spacing through early/late arrivals, bounding accumulated lag.
+      const at = Math.min(now + 2 * tick, Math.max(now + tick * .5, last.at + elapsed));
+      if (at <= last.at) {
+        Object.assign(last, pose);
+      } else {
+        queue.push({ ...pose, at });
+      }
+    },
+  };
+}
 
 export function createCursor(windows: boolean, size: number, local: boolean, tag: HTMLElement) {
   const template = document.querySelector("template")!;
@@ -8,34 +61,34 @@ export function createCursor(windows: boolean, size: number, local: boolean, tag
   document.body.append(cursor);
 
   const tipAngle = windows ? Math.atan2(-10, -4) : Math.atan2(-8.2, -3);
-  let x = 0, y = 0, frame = 0, placed = false;
+  const path = motion();
+  let frame = 0;
+  function draw(now: number) {
+    const { x, y, angle } = path.sample(now);
+    tag.style.transform = `translate3d(${x}px,${y}px,0)`;
+    tag.style.setProperty("--x", x + "px");
+    tag.classList.toggle("below", y < 28 + size * 13);
+    cursor.style.transform = `translate3d(${x - 12}px,${y - 12}px,0) rotate(${angle}rad) scale(${size})`;
+    frame = path.pending() ? requestAnimationFrame(draw) : 0;
+  }
+
   return {
-    move(p: Player, snap = false) {
-      cancelAnimationFrame(frame);
-      tag.hidden = !!p.spectating;
-      cursor.style.display = p.spectating ? "none" : "";
-      if (p.spectating) {
-        placed = false;
-        return;
+    move(p: Player, snap = false, serverTime = 0) {
+      tag.hidden = !!p.spectating || !!p.dead;
+      cursor.style.display = tag.hidden ? "none" : "";
+      if (tag.hidden || snap) {
+        cancelAnimationFrame(frame);
+        frame = 0;
+        path.clear();
       }
-      const start = performance.now(), x0 = x, y0 = y;
-      const tx = p.x * innerWidth, ty = p.y * innerHeight;
+      if (tag.hidden) return;
       const angle = p.heading === undefined ? 0 : Math.atan2(
         Math.sin(p.heading) * innerHeight / arenaHeight,
         Math.cos(p.heading) * innerWidth / arenaWidth
       ) - tipAngle;
-      function draw(now: number) {
-        const t = snap || !placed ? 1 : Math.min(1, Math.max(0, (now - start) / tick));
-        x = x0 + (tx - x0) * t;
-        y = y0 + (ty - y0) * t;
-        tag.style.transform = `translate3d(${x}px,${y}px,0)`;
-        tag.style.setProperty("--x", x + "px");
-        tag.classList.toggle("below", y < 28 + size * 13);
-        cursor.style.transform = `translate3d(${x - 12}px,${y - 12}px,0) rotate(${angle}rad) scale(${size})`;
-        if (t < 1) frame = requestAnimationFrame(draw);
-      }
-      draw(start);
-      placed = true;
+      const now = performance.now();
+      path.push({ x: p.x * innerWidth, y: p.y * innerHeight, angle }, now, serverTime, !!p.bot, snap);
+      if (!frame) draw(now);
     },
     team(index: number) {
       cursor.dataset.team = String(index);

@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { createServer } from "vite";
-import { arenaHeight, arenaWidth, keys, capacity, type Update } from "../src/protocol.ts";
+import { keys, capacity, type Update } from "../src/protocol.ts";
 
-test("rooms sync, isolate players, enforce capacity and release seats", { timeout: 30000 }, async t => {
+test("3v3 bot replacement, elimination, rematch, spectators and room capacity", { timeout: 30000 }, async t => {
   const server = await createServer({ server: { port: 0, host: "127.0.0.1" }, logLevel: "error" });
   await server.listen();
   const sockets: WebSocket[] = [];
@@ -37,78 +37,67 @@ test("rooms sync, isolate players, enforce capacity and release seats", { timeou
 
   const first = await join();
   assert.equal(first.update.type, "welcome");
+  const initial = first.update;
+  assert.equal(initial.players.length, 6);
+  assert.equal(initial.players.filter(p => p.bot).length, 5);
+  assert.deepEqual(initial.match.alive, [3, 3]);
   const second = await join();
   assert.equal(second.update.type, "welcome");
   const id = second.update.id;
-  assert.match(id, /^[1-9]\d*$/);
-  assert.equal(second.update.players.length, 2);
-  assert.notEqual(id, first.update.id);
-  const victim = second.update.players.find(p => p.id === id)!;
-  const driver = first.update.id;
-  function steer(x: number, y: number) {
-    const dx = (victim.x - x) * arenaWidth;
-    const dy = (victim.y - y) * arenaHeight;
-    const horizontal = dx > 0 ? keys.KeyD : keys.KeyA;
-    const vertical = dy > 0 ? keys.KeyS : keys.KeyW;
-    const held = Math.abs(dx) >= Math.abs(dy) ? horizontal : vertical;
-    first.socket.send(held.toString(16));
-  }
-  const respawned = waitFor(first.socket, u => {
-    if (u.type === "move") {
-      const p = u.players.find(p => p.id === driver);
-      if (p) steer(p.x, p.y);
-    }
-    return u.type === "match" && u.plays?.[0].target === id && u.match.score[0] === 2;
-  });
-  first.socket.send("[4,-1]");
-  steer(first.update.players[0].x, first.update.players[0].y);
-  await respawned;
-  first.socket.send("0");
-  const third = await join();
-  assert.equal(third.update.type, "welcome");
-  const spawn = third.update.players.find(p => p.id === id)!;
-  assert.notEqual(spawn.x, victim.x);
-  assert.ok(spawn.shield);
-  const moved = waitFor(second.socket, u => u.type === "move" &&
-    u.players.some(p => p.id === id && p.y > spawn.y && p.shield === spawn.shield));
-  second.socket.send(keys.KeyS.toString(16));
-  await moved;
-  second.socket.send("0");
-  assert.equal(third.update.match.score[0], 2);
-  const other = await join("other");
-  assert.equal(other.update.type, "welcome");
-  assert.equal(other.update.players.length, 1);
-
-  const viewer = await join("other&role=spectate");
+  const rival = second.update.players.find(p => p.id === id)!;
+  assert.equal(second.update.players.length, 6);
+  assert.equal(second.update.players.filter(p => p.bot).length, 4);
+  assert.ok(initial.players.some(p => p.bot && p.team === rival.team && p.x === rival.x && p.y === rival.y));
+  const others = await Promise.all(Array.from({ length: 4 }, () => join()));
+  const viewer = await join();
   assert.equal(viewer.update.type, "welcome");
+  assert.equal(viewer.update.players.filter(p => !p.spectating).length, 6);
+  assert.ok(viewer.update.players.every(p => !p.bot));
   const viewerId = viewer.update.id;
-  const seat = viewer.update.players.find(p => p.id === viewerId)!;
-  assert.ok(seat.spectating);
-  assert.equal(viewer.update.match.phase, "practice");
-  viewer.socket.send("!8");
-  const check = await join("other&role=spectate");
-  assert.equal(check.update.type, "welcome");
-  const spectator = check.update.players.find(p => p.id === viewerId)!;
-  assert.equal(spectator.x, seat.x);
-  assert.equal(spectator.refillAt, undefined);
-  const switchRole = async (role: string, phase: string, team: number, watching = false) => {
-    const changed = waitFor(check.socket, u => u.type === "match" && u.match.phase === phase &&
-      u.players.some(p => p.id === viewerId && p.team === team && !!p.spectating === watching));
-    viewer.socket.send(role);
-    await changed;
-  };
-  await switchRole("volt", "practice", 0);
-  await switchRole("ember", "live", 1);
-  const observed = waitFor(check.socket, u => u.type === "move" &&
-    u.players.some(p => p.id === viewerId && p.x > seat.x));
-  viewer.socket.send("8");
-  await observed;
-  await switchRole("spectate", "practice", 1, true);
+  assert.ok(viewer.update.players.find(p => p.id === viewerId)!.spectating);
+  const denied = waitFor(viewer.socket, u => u.type === "denied");
+  viewer.socket.send("volt");
+  await denied;
 
-  const rest = await Promise.all(Array.from({ length: capacity - 2 }, () => join()));
-  assert.equal(rest.filter(c => c.update.type === "full").length, 1);
-  const left = waitFor(first.socket, u => u.type === "leave" && u.id === id);
+  // All three Volt players drive straight across their lanes.
+  const volt = [first, ...others].filter(({ update }) => {
+    assert.equal(update.type, "welcome");
+    const { id, players } = update;
+    return players.some(p => p.id === id && p.team === 0);
+  });
+  assert.equal(volt.length, 3);
+  const wipe = waitFor(viewer.socket, u => u.type === "match" && u.match.phase === "over" &&
+    u.match.alive[1] === 0 && u.players.filter(p => p.dead).length === 3);
+  function drive() {
+    for (const c of volt) c.socket.send(keys.KeyD.toString(16));
+  }
+  drive();
+  const steering = setInterval(drive, 250);
+  t.after(() => clearInterval(steering));
+  await wipe;
+  clearInterval(steering);
+
+  const replaced = waitFor(viewer.socket, u => u.type === "match" &&
+    u.players.some(p => p.bot && p.dead && p.team === 1) && !u.players.some(p => p.id === id));
   second.socket.close();
+  await replaced;
+  const filled = waitFor(viewer.socket, u => u.type === "match" &&
+    u.players.some(p => p.id === viewerId && p.dead && !p.spectating));
+  viewer.socket.send("ember");
+  await filled;
+  const restarted = waitFor(first.socket, u => u.type === "match" && u.match.phase === "live" &&
+    u.match.alive.every(n => n === 3) && u.players.every(p => !p.dead));
+  await restarted;
+
+  const other = await join("other&role=spectate");
+  assert.equal(other.update.type, "welcome");
+  assert.equal(other.update.players.filter(p => p.bot).length, 6);
+  const botMove = waitFor(other.socket, u => u.type === "move" && u.players.some(p => p.bot && p.heading !== undefined));
+  await botMove;
+  const rest = await Promise.all(Array.from({ length: capacity - 5 }, () => join()));
+  assert.equal(rest.filter(c => c.update.type === "full").length, 1);
+  const left = waitFor(first.socket, u => u.type === "leave" && u.id === viewerId);
+  viewer.socket.close();
   await left;
   const replacement = await join();
   assert.equal(replacement.update.type, "welcome");
@@ -116,6 +105,6 @@ test("rooms sync, isolate players, enforce capacity and release seats", { timeou
   const names = replacement.update.players.map(p => p.name);
   assert.equal(new Set(names).size, capacity);
   assert.ok(names.every(name => /^[A-Za-z]+ [A-Za-z]+$/.test(name)));
-  assert.equal(replacement.update.players.find(p => p.id === driver)?.name, first.update.players[0].name);
-  assert.ok(!replacement.update.players.some(p => p.id === id));
+  assert.equal(replacement.update.players.find(p => p.id === initial.id)?.name, initial.players[0].name);
+  assert.ok(!replacement.update.players.some(p => p.id === viewerId));
 });

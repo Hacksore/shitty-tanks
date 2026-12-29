@@ -34,6 +34,7 @@
   aside.live::before { content: "● "; color: white; }
   button { display: block; margin: 6px 0 0 auto; pointer-events: auto; cursor: pointer;
     background: #151c27; border: 1px solid #384354; color: white; border-radius: 6px; font: inherit; padding: 5px 10px; }
+  button:disabled { opacity: .55; cursor: default; }
   button:hover { border-color: var(--volt); }
   section, footer, #banner, #notice { left: 50%; transform: translateX(-50%); text-align: center; white-space: nowrap; }
   section { top: 14px; display: flex; align-items: center; font-weight: bold; }
@@ -68,8 +69,6 @@
     font: bold 12px ui-monospace, monospace; white-space: nowrap; background: #090c12da; padding: 3px 5px; border-radius: 4px; }
   .tag.self::after { border: 1px solid currentColor; }
   .tag.below::after { bottom: auto; top: var(--gap, 16px); }
-  .tag.shield::before { content: ""; position: absolute; inset: calc(-1 * var(--gap)); border: 2px dashed;
-    border-radius: 50%; opacity: .65; }
   .burst { position: fixed; z-index: 6; pointer-events: none; }
   .burst::before, .burst::after { content: ""; position: absolute; inset: -25px;
     border-radius: 50%; animation: blast .62s ease-out both; }
