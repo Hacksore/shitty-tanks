@@ -45,7 +45,7 @@ function reset() {
 function updateRoom(update: Update) {
   if (update.type === "leave") {
     players.get(update.id)?.remove();
-    if (players.delete(update.id)) log("Cursor #" + update.id + " left", "left");
+    if (players.delete(update.id)) log("Cursor #" + update.id + " left");
   } else if (update.type === "full") {
     status.value = "Full · retrying…";
     return;
@@ -65,7 +65,7 @@ function updateRoom(update: Update) {
       if (!view) {
         view = avatar(p, size, self);
         players.set(p.id, view);
-        if (self || update.type !== "welcome") log("Cursor #" + p.id + " joined", "joined");
+        if (self || update.type !== "welcome") log("Cursor #" + p.id + " joined");
       }
       if (self && (view.player.team !== p.team || (p.jailed ?? 0) > time())) anchor = undefined;
       view.player = p;
@@ -94,9 +94,9 @@ function updateRoom(update: Update) {
     }
     if (update.type === "match" && update.play) {
       const { actor, caught, saved } = update.play;
-      const color = players.get(actor)?.player.team ? "left" : "joined";
-      if (caught.length) log(`#${actor} jailed #${caught.join(", #")}`, color);
-      if (saved.length) log(`#${actor} freed #${saved.join(", #")}`, color);
+      const team = players.get(actor)?.player.team;
+      if (caught.length) log(`#${actor} jailed #${caught.join(", #")}`, team);
+      if (saved.length) log(`#${actor} freed #${saved.join(", #")}`, team);
       if (actor === local?.player.id) flash(`+${caught.length * 2 + saved.length} · ${caught.length > 1 ? "Multi-catch!" : saved.length ? "Jailbreak!" : "Caught!"}`);
       else if (caught.includes(local!.player.id)) flash("Boxed by #" + actor);
       else if (saved.includes(local!.player.id)) flash("Freed by #" + actor);

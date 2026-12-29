@@ -16,7 +16,8 @@ Hold Shift to compare the arrow with your system cursor. Try `?cursor=win`,
 Drag and release a rectangle around rival cursors to jail them for six seconds.
 Each rival earns your team two points. Box a jailed teammate to rescue them
 for one point. You can catch and rescue several cursors in one drag. A dashed
-ring marks three seconds of protection after release. Red boxes are too large.
+ring marks three seconds of protection after release. Striped boxes are too large.
+Volt uses blue squares and solid outlines. Ember uses yellow triangles and dashed outlines.
 Press Escape to cancel a drag. Valid throws take 1.25 seconds to recharge.
 
 Play against the practice target while alone. Invite copies the room link.

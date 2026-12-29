@@ -5,9 +5,9 @@ export const get = (id: string) => document.getElementById(id)!;
 export function write(node: HTMLElement, text: string) {
   if (node.textContent !== text) node.textContent = text;
 }
-export function log(text: string, color: string) {
+export function log(text: string, team?: Team) {
   const line = document.createElement("div");
-  line.className = color;
+  if (team !== undefined) line.dataset.team = String(team);
   line.textContent = text;
   const feed = get("feed");
   feed.append(line);
@@ -33,7 +33,7 @@ export function avatar(player: Player, size: number, local = false) {
     move(pos: Point, snap = false) {
       const x = pos.x * innerWidth, y = pos.y * innerHeight;
       tag.style.transform = `translate3d(${x}px,${y}px,0)`;
-      tag.classList.toggle("flip", pos.x > .85);
+      tag.classList.toggle("flip", x > innerWidth - 150);
       tag.classList.toggle("up", pos.y > .88);
       cursor.move(x, y, snap);
     },
