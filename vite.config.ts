@@ -1,17 +1,23 @@
 import { spawn } from "node:child_process";
-import { defineConfig } from "vite";
+import { localPrompts } from "./src/prompt-queue.ts";
+import { defineConfig, loadEnv } from "vite";
 import { cloudflare } from "@cloudflare/vite-plugin";
 
+const local = loadEnv("development", process.cwd(), "TANKS_");
 const share = process.env.PIGG_SHARE === "1";
 
 export default defineConfig({
-  server: share ? {
-    host: "127.0.0.1",
-    port: 5174,
-    strictPort: true,
-    allowedHosts: ["dev.pi.gg"],
-  } : {},
+  server: {
+    headers: { "X-Frame-Options": "DENY" },
+    ...(share ? {
+      host: "127.0.0.1",
+      port: 5174,
+      strictPort: true,
+      allowedHosts: ["dev.pi.gg"],
+    } : {}),
+  },
   plugins: [
+    localPrompts(local.TANKS_CODEX_THREAD, local.TANKS_REVIEW_KEY, local.TANKS_INBOX === "production"),
     cloudflare(),
     share && {
       name: "pigg-tunnel",

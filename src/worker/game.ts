@@ -1,6 +1,35 @@
-import { ammoAt, canFire, magazineSize, reloadTime, maps, obstruction, maxHp, tankRadius, type Missile, type Pack, dodging, dodgeCooldown, dodgeTime, type Dodge, boosting, burstTime, rechargeTime, pickups, pickupTime, arenaWidth, arenaHeight, heading, keys, speed, tick, cooldown, roundTime, type Point, type Match, type Player, type Play, type Team } from "../protocol.ts";
+import { geometry, spawnRows, durability, type Battlefield, type Block, ammoAt, canFire, magazineSize, reloadTime, maps, obstruction, maxHp, tankRadius, type Missile, type Pack, dodging, dodgeCooldown, dodgeTime, type Dodge, boosting, burstTime, rechargeTime, pickups, pickupTime, arenaWidth, arenaHeight, heading, keys, speed, tick, cooldown, roundTime, type Point, type Match, type Player, type Play, type Team } from "../protocol.ts";
 
-export function advance(p: Player, held: number, now = Date.now(), boost = false, dodge?: Dodge, map = 0) {
+const empty: Battlefield = { index: 0, walls: [] };
+
+// Generate one half and reflect it so both teams have equal access to cover.
+export function generateMap(index: number, random = Math.random): Battlefield {
+  const walls: Block[] = [];
+  const theme = maps[index];
+  const kinds = ["stone", "crate", "reinforced", "stone", "crate", "crate", "reinforced"] as const;
+  for (const kind of kinds.slice(0, theme.pairs)) {
+    for (let attempt = 0; attempt < 100; attempt++) {
+      const size = kind === "stone" ? 76 : 64;
+      const width = kind === "reinforced" && theme.theme === "neon" ? 116 : size;
+      const height = kind === "reinforced" && theme.theme === "ice" ? 128 : size;
+      const x = Math.round(265 + random() * (arenaWidth / 2 - 301 - width));
+      const y = Math.round(58 + random() * (arenaHeight - 116 - height));
+      if (pickups.some(p => Math.abs(p.x * arenaWidth - x - width / 2) < width / 2 + 48 &&
+          Math.abs(p.y * arenaHeight - y - height / 2) < height / 2 + 48)) continue;
+      // On the opening theme every spawn lane can be opened by shooting crates.
+      if (index === 0 && kind === "stone" &&
+          spawnRows.some(row => Math.abs(row * arenaHeight - y - height / 2) < height / 2 + 8)) continue;
+      if (walls.some(w => x < w.x + w.width + 64 && x + width + 64 > w.x &&
+          y < w.y + w.height + 64 && y + height + 64 > w.y)) continue;
+      const block = { kind, hp: durability[kind], x, y, width, height };
+      walls.push(block, { ...block, x: arenaWidth - width - x });
+      break;
+    }
+  }
+  return { index, walls };
+}
+
+export function advance(p: Player, held: number, now = Date.now(), boost = false, dodge?: Dodge, map: Battlefield = empty) {
   if (p.dead || p.spectating) return false;
   const dx = Number(!!(held & keys.KeyD)) - Number(!!(held & keys.KeyA));
   const dy = Number(!!(held & keys.KeyS)) - Number(!!(held & keys.KeyW));
@@ -23,27 +52,27 @@ function clamp(n: number, size: number) {
   return Math.min(1 - tankRadius / size, Math.max(tankRadius / size, n));
 }
 
-function travel(p: Point, dx: number, dy: number, map: number) {
+function travel(p: Point, dx: number, dy: number, map: Battlefield) {
   dx /= arenaWidth;
   dy /= arenaHeight;
   let x = clamp(p.x + dx, arenaWidth), y = clamp(p.y + dy, arenaHeight);
-  const hit = obstruction(p, dx, dy, maps[map].tankWalls);
+  const hit = obstruction(p, dx, dy, geometry(map).tankWalls);
   // Sweep the remaining slide too, in case it crosses a second obstacle.
   if (hit?.vertical) {
     x = dx > 0 ? hit.wall.left : hit.wall.right;
     const start = p.y + dy * hit.at;
-    const second = obstruction({ x, y: start }, 0, y - start, maps[map].tankWalls);
+    const second = obstruction({ x, y: start }, 0, y - start, geometry(map).tankWalls);
     if (second) y = dy > 0 ? second.wall.top : second.wall.bottom;
   } else if (hit) {
     y = dy > 0 ? hit.wall.top : hit.wall.bottom;
     const start = p.x + dx * hit.at;
-    const second = obstruction({ x: start, y }, x - start, 0, maps[map].tankWalls);
+    const second = obstruction({ x: start, y }, x - start, 0, geometry(map).tankWalls);
     if (second) x = dx > 0 ? second.wall.left : second.wall.right;
   }
   return { x, y };
 }
 
-function move(p: Player, dx: number, dy: number, now: number, boost: boolean, map: number) {
+function move(p: Player, dx: number, dy: number, now: number, boost: boolean, map: Battlefield) {
   // A charge commits to its direction, giving opponents a chance to sidestep.
   if (boosting(p, now) && p.heading !== undefined) {
     dx = Math.cos(p.heading);
@@ -86,7 +115,7 @@ export class PowerUps {
 
   get waiting() { return this.due.length > 0; }
 
-  spawn(players: Player[], now: number, map = 0) {
+  spawn(players: Player[], now: number, map: Battlefield = empty) {
     const before = this.active.length;
     const occupied = [...pickups, ...players.filter(p => !p.dead && !p.spectating), ...this.active];
     for (let attempt = 0; attempt < 40; attempt++) {
@@ -94,7 +123,7 @@ export class PowerUps {
       if (index < 0) break;
       const x = 64 + Math.random() * (arenaWidth - 128);
       const y = 64 + Math.random() * (arenaHeight - 128);
-      if (maps[map].walls.some(w => x >= w.x - 48 && x <= w.x + w.width + 48 &&
+      if (map.walls.some(w => w.hp !== 0 && x >= w.x - 48 && x <= w.x + w.width + 48 &&
           y >= w.y - 48 && y <= w.y + w.height + 48)) continue;
       if (occupied.some(p => Math.hypot(x - p.x * arenaWidth, y - p.y * arenaHeight) < 96)) continue;
       const pack = { kind: this.due[index].kind, x: x / arenaWidth, y: y / arenaHeight };
@@ -133,7 +162,7 @@ export function smallerTeam(players: Player[]): Team {
   return players.filter(p => p.team === 0).length > players.length / 2 ? 1 : 0;
 }
 
-export function start(players: Player[], now: number, map = 0): Match {
+export function start(players: Player[], now: number, map: Battlefield = empty): Match {
   const alive: [number, number] = [0, 0];
   for (const p of players) {
     if (p.spectating) continue;
@@ -153,7 +182,7 @@ export function start(players: Player[], now: number, map = 0): Match {
   return { map, frags: {}, stats: {}, phase: "live", ends: now + roundTime, alive };
 }
 
-export function advanceBot(bot: Player, roster: Player[], now: number, map = 0) {
+export function advanceBot(bot: Player, roster: Player[], now: number, map: Battlefield = empty) {
   if (bot.dead || bot.spectating) return false;
   let dx = 0, dy = 0, distance = Infinity;
   for (const rival of roster) {
@@ -167,7 +196,7 @@ export function advanceBot(bot: Player, roster: Player[], now: number, map = 0) 
   }
   if (!Number.isFinite(distance)) return false;
   bot.aim = Math.atan2(dy, dx);
-  const block = obstruction(bot, dx / arenaWidth, dy / arenaHeight, maps[map].tankWalls);
+  const block = obstruction(bot, dx / arenaWidth, dy / arenaHeight, geometry(map).tankWalls);
   const retreat = !block && distance < 135;
   if (block && !retreat) {
     // Follow the obstructing face toward the shorter detour.
@@ -183,7 +212,7 @@ export function advanceBot(bot: Player, roster: Player[], now: number, map = 0) 
   const facing = bot.heading ?? turn;
   const delta = Math.atan2(Math.sin(turn - facing), Math.cos(turn - facing));
   let angle = facing + Math.max(-.65, Math.min(.65, delta));
-  if (!block && !retreat && obstruction(bot, 48 * Math.cos(angle) / arenaWidth, 48 * Math.sin(angle) / arenaHeight, maps[map].tankWalls)) {
+  if (!block && !retreat && obstruction(bot, 48 * Math.cos(angle) / arenaWidth, 48 * Math.sin(angle) / arenaHeight, geometry(map).tankWalls)) {
     angle = Math.atan2(dy, dx);
   }
   return move(bot, Math.cos(angle), Math.sin(angle), now, false, map);
@@ -245,7 +274,8 @@ export function simulate(match: Match, players: Player[], previous: Map<Player, 
   for (const m of missiles) {
     const dx = Math.cos(m.angle) * 600 * tick / 1000 / arenaWidth;
     const dy = Math.sin(m.angle) * 600 * tick / 1000 / arenaHeight;
-    let at = obstruction(m, dx, dy, maps[match.map].missileWalls)?.at ?? Infinity;
+    const cover = obstruction(m, dx, dy, geometry(match.map).missileWalls);
+    let at = cover?.at ?? Infinity;
     let target: Player | undefined;
     for (const p of players) {
       if (p.team === m.team || p.dead || p.spectating || dodging(p, now)) continue;
@@ -261,6 +291,7 @@ export function simulate(match: Match, players: Player[], previous: Map<Player, 
       if (m.x >= 0 && m.x <= 1 && m.y >= 0 && m.y <= 1) missiles[kept++] = m;
       continue;
     }
+    if (!target && cover && cover.wall.block.hp !== null) cover.wall.block.hp--;
     const blocked = target?.shield;
     if (target && target.id !== m.actor) {
       const stats = statsFor(match, m.actor);

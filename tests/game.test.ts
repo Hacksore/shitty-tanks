@@ -1,7 +1,9 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { PowerUps, advance, collect, reload, fire, simulate, start } from "../src/worker/game.ts";
-import { maps, guideLength, ammoAt, reloadTime, walls, burstTime, rechargeTime, pickups, pickupTime, keys, arenaHeight, arenaWidth, speed, tick, cooldown, roundTime, type Player, type Team } from "../src/protocol.ts";
+import { generateMap, PowerUps, advance, collect, reload, fire, simulate, start } from "../src/worker/game.ts";
+import { maps, guideLength, ammoAt, reloadTime, geometry, type Battlefield, burstTime, rechargeTime, pickups, pickupTime, keys, arenaHeight, arenaWidth, speed, tick, cooldown, roundTime, type Player, type Team } from "../src/protocol.ts";
+
+const lane: Battlefield = { index: 0, walls: [{ kind: "stone", hp: null, x: 352, y: 284, width: 192, height: 32 }] };
 
 function player(id: string, team: Team, x = .5): Player {
   return { id, name: id, team, x, y: .5, ammo: 3, hp: 3 };
@@ -91,21 +93,21 @@ test("jumps follow movement or last heading, respect cooldown and prevent hits",
 test("lane walls stop a burst, block a full jump and allow sliding", () => {
   const p = player("1", 0, 448 / arenaWidth);
   p.y = 250 / arenaHeight;
-  advance(p, keys.KeyS, 0, true);
+  advance(p, keys.KeyS, 0, true, undefined, lane);
   assert.equal(p.y * arenaHeight, 264);
-  advance(p, keys.KeyS, tick);
+  advance(p, keys.KeyS, tick, false, undefined, lane);
   assert.equal(p.y * arenaHeight, 264);
   const x = p.x;
-  advance(p, keys.KeyS | keys.KeyD, burstTime);
+  advance(p, keys.KeyS | keys.KeyD, burstTime, false, undefined, lane);
   assert.ok(p.x > x);
   assert.equal(p.y * arenaHeight, 264);
 
   const q = player("2", 0, x);
   q.heading = Math.PI / 2;
   q.y = 250 / arenaHeight;
-  advance(q, 0, 0, false, "e");
+  advance(q, 0, 0, false, "e", lane);
   assert.equal(q.y * arenaHeight, 264);
-  assert.equal(advance(q, 0, 3000, false, "e"), false);
+  assert.equal(advance(q, 0, 3000, false, "e", lane), false);
   assert.ok(q.dodgeReady! < 3000);
 });
 
@@ -141,7 +143,7 @@ test("three separate hits eliminate a tank, ignoring allies and enforcing reload
 test("walls absorb missiles and expired rounds ignore shots", () => {
   const a = player("a", 0, 325 / arenaWidth), b = player("b", 1, 570 / arenaWidth);
   a.y = b.y = 300 / arenaHeight;
-  const match = start([a,b], 0);
+  const match = start([a,b], 0, lane);
   const shots = [fire(a, 1, 0)!];
   simulate(match, [a,b], new Map(), shots, 0);
   assert.equal(shots.length, 0);
@@ -153,7 +155,7 @@ test("walls absorb missiles and expired rounds ignore shots", () => {
 test("shared health packs heal once along a dodge and respawn away from tanks and cover", () => {
   const packs = new PowerUps();
   const tank = player("a", 0);
-  assert.ok(packs.spawn([tank], 0));
+  assert.ok(packs.spawn([tank], 0, lane));
   assert.equal(packs.active.length, 4);
   assert.equal(packs.waiting, false);
   const first = packs.active.find(pack => pack.kind === "medkit")!;
@@ -169,14 +171,14 @@ test("shared health packs heal once along a dodge and respawn away from tanks an
   assert.equal(packs.active.length, 3);
   assert.equal(packs.collect({ ...tank, hp: 1 }, first, 100), false);
   assert.equal(packs.spawn([tank], 8099), false);
-  assert.ok(packs.spawn([tank], 14100));
+  assert.ok(packs.spawn([tank], 14100, lane));
   assert.equal(packs.active.length, 4);
   const { x, y, kind } = packs.active.at(-1)!;
   assert.equal(kind, "medkit");
   for (const p of [tank, ...pickups, ...packs.active.slice(0, -1)]) {
     assert.ok(Math.hypot((x - p.x) * arenaWidth, (y - p.y) * arenaHeight) >= 96);
   }
-  for (const w of walls) {
+  for (const w of lane.walls) {
     assert.ok(x * arenaWidth < w.x - 48 || x * arenaWidth > w.x + w.width + 48 ||
       y * arenaHeight < w.y - 48 || y * arenaHeight > w.y + w.height + 48);
   }
@@ -258,21 +260,22 @@ test("Q and E both jump in the held arrow direction, including diagonals", () =>
 });
 
 test("the aim guide and missiles stop at the same cover on every map", () => {
-  for (const [index, map] of maps.entries()) {
+  for (const [index, theme] of maps.entries()) {
+    const map = generateMap(index);
     const wall = map.walls[0];
     const shooter = player("a", 0, (wall.x - 28) / arenaWidth);
     shooter.y = (wall.y + wall.height / 2) / arenaHeight;
-    const match = start([shooter, player("b", 1, .9)], 0, index);
-    assert.ok(Math.abs(guideLength(shooter, 0, index) - 24) < 1e-6, map.name);
+    const match = start([shooter, player("b", 1, .9)], 0, map);
+    assert.ok(Math.abs(guideLength(shooter, 0, map) - 24) < 1e-6, theme.name);
     const shots = [fire(shooter, 1, 0)!];
     const [play] = simulate(match, [shooter], new Map(), shots, 0);
     assert.ok(Math.abs(play.hit.x * arenaWidth - wall.x + 4) < 1e-6);
     assert.equal(shots.length, 0);
-    advance(shooter, keys.KeyD, 100, false, "q", index);
-    assert.equal(shooter.x * arenaWidth, wall.x - 20);
+    advance(shooter, keys.KeyD, 100, false, "q", map);
+    assert.ok(Math.abs(shooter.x * arenaWidth - wall.x + 20) < 1e-6);
     for (const bolt of pickups) {
-      assert.ok(!map.tankWalls.some(w => bolt.x > w.left && bolt.x < w.right &&
-        bolt.y > w.top && bolt.y < w.bottom), map.name);
+      assert.ok(!geometry(map).tankWalls.some(w => bolt.x > w.left && bolt.x < w.right &&
+        bolt.y > w.top && bolt.y < w.bottom), theme.name);
     }
   }
 });
@@ -280,11 +283,44 @@ test("the aim guide and missiles stop at the same cover on every map", () => {
 test("knockback stops at walls and a shield absorbs the entire impulse", () => {
   const a = player("a", 0, 280 / arenaWidth), b = player("b", 1, 328 / arenaWidth);
   a.y = b.y = 300 / arenaHeight;
-  const match = start([a, b], 0);
+  const match = start([a, b], 0, lane);
   b.shield = true;
   simulate(match, [a,b], new Map(), [fire(a, 1, 0)!], 0);
   assert.equal(b.x * arenaWidth, 328);
   simulate(match, [a,b], new Map(), [fire(a, 2, cooldown)!], cooldown);
   assert.equal(b.x * arenaWidth, 332);
   assert.equal(b.hp, 2);
+});
+
+test("crate, reinforced and permanent cover share damage with the guide and movement", () => {
+  for (const [kind,hp] of [["crate",3],["reinforced",5],["stone",null]] as const) {
+    const block = {kind, hp, x: 400, y: 368, width: 64, height: 64};
+    const map = {index: 0, walls: [block]};
+    const a = player("a", 0, 372 / arenaWidth), b = player("b", 1, .9);
+    const match = start([a,b], 0, map);
+    for (let i = 0; i < (hp ?? 8); i++) {
+      const now = i * 2100;
+      assert.ok(Math.abs(guideLength(a, 0, map) - 24) < 1e-6);
+      simulate(match, [a,b], new Map(), [fire(a,i,now)!], now);
+      assert.equal(block.hp, hp === null ? null : hp - i - 1);
+    }
+    assert.equal(guideLength(a, 0, map) > 100, hp !== null);
+    advance(a, keys.KeyD, 20000, false, "q", map);
+    assert.equal(a.x * arenaWidth > 464, hp !== null);
+  }
+});
+
+test("new procedural layouts are symmetric, separated and vary between rounds", () => {
+  for (const index of maps.keys()) {
+    const a = generateMap(index);
+    assert.notDeepEqual(a.walls, generateMap(index).walls);
+    assert.ok(a.walls.some(w => w.kind === "crate"));
+    assert.ok(a.walls.some(w => w.kind === "stone"));
+    for (const w of a.walls) {
+      assert.ok(a.walls.some(r => r.x === arenaWidth - w.x - w.width && r.y === w.y && r.kind === w.kind));
+      for (const r of a.walls) if (r !== w) {
+        assert.ok(r.x >= w.x+w.width+64 || w.x >= r.x+r.width+64 || r.y >= w.y+w.height+64 || w.y >= r.y+r.height+64);
+      }
+    }
+  }
 });

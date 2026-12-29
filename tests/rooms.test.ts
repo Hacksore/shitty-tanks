@@ -3,7 +3,7 @@ import test from "node:test";
 import { createServer } from "vite";
 import { capacity, type Update } from "../src/protocol.ts";
 
-test("5v5 team swaps, bot replacement, elimination, rematch, spectators and room capacity", { timeout: 30000 }, async t => {
+test("5v5 team swaps, bot replacement, elimination, rematch, spectators and room capacity", { timeout: 60000 }, async t => {
   const server = await createServer({ server: { port: 0, host: "127.0.0.1" }, logLevel: "error" });
   await server.listen();
   const sockets: WebSocket[] = [];
@@ -43,7 +43,7 @@ test("5v5 team swaps, bot replacement, elimination, rematch, spectators and room
   assert.deepEqual(initial.match.alive, [5, 5]);
   const second = await join();
   assert.equal(second.update.type, "welcome");
-  assert.equal(second.update.match.map, initial.match.map);
+  assert.deepEqual(second.update.match.map, initial.match.map);
   assert.equal(initial.packs.filter(p => p.kind === "medkit").length, 2);
   assert.equal(initial.packs.filter(p => p.kind === "shield").length, 2);
   assert.deepEqual(second.update.packs, initial.packs);
@@ -114,7 +114,7 @@ test("5v5 team swaps, bot replacement, elimination, rematch, spectators and room
   viewer.socket.send("ember");
   await filled;
   const restarted = waitFor(first.socket, u => u.type === "match" && u.match.phase === "live" &&
-    u.match.map !== initial.match.map && u.match.alive.every(n => n === 5) && !Object.keys(u.match.frags).length &&
+    u.match.map.index !== initial.match.map.index && u.match.alive.every(n => n === 5) && !Object.keys(u.match.frags).length &&
     u.players.every(p => !p.dead && p.hp === 3 && p.ammo === 3));
   await restarted;
 

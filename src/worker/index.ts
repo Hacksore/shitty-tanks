@@ -1,11 +1,15 @@
+export { PromptInbox } from "./inbox";
 import { randomName } from "./names";
 import { DurableObject } from "cloudflare:workers";
-import { statsFor, PowerUps, advance, collect, simulate, fire, reload, advanceBot, finish, smallerTeam, start } from "./game";
-import { maps, canFire, magazineSize, maxHp, type Missile, boosting, type Dodge, teamSize, roundTime, type Team, pickups, type Play, type Point, capacity, roomPattern, tick, type Player, type Update } from "../protocol";
+import { generateMap, statsFor, PowerUps, advance, collect, simulate, fire, reload, advanceBot, finish, smallerTeam, start } from "./game";
+import { spawnRows, maps, canFire, magazineSize, maxHp, type Missile, boosting, type Dodge, teamSize, roundTime, type Team, pickups, type Play, type Point, capacity, roomPattern, tick, type Player, type Update } from "../protocol";
 
 export default {
   fetch(request, _env, ctx) {
     const url = new URL(request.url);
+    if (url.pathname === "/prompts") {
+      return ctx.exports.PromptInbox.getByName("game").fetch(request);
+    }
     const room = url.searchParams.get("room") ?? "";
     if (url.pathname !== "/socket" || !roomPattern.test(room)) {
       return new Response("Unknown room", { status: 404 });
@@ -88,11 +92,11 @@ export class Room extends DurableObject {
       }
       this.roster().filter(p => p.team === team).forEach((p, index) => {
         p.x = team ? .86 : .14;
-        p.y = [.5, .275, .725, .105, .895][index];
+        p.y = spawnRows[index];
         p.heading = team ? Math.PI : 0;
       });
     }
-    const map = this.match.phase === "over" ? (this.match.map + 1) % maps.length : 0;
+    const map = generateMap(this.match.phase === "over" ? (this.match.map.index + 1) % maps.length : 0);
     this.match = start(this.roster(), Date.now(), map);
     this.packs = new PowerUps();
     this.packs.spawn(this.roster(), Date.now(), map);

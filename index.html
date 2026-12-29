@@ -128,6 +128,38 @@
   .wall { position: fixed; box-sizing: border-box; border-radius: 5px; border: 1px solid #63758e;
     background: repeating-linear-gradient(-45deg, #253043 0 6px, #202b3d 6px 12px);
     box-shadow: inset 0 2px #859aba44, inset 0 -4px #111824, 0 3px 6px #0006; }
+  #field .stone { background: linear-gradient(140deg,#8894a5,#454e62 64%,#374051);
+    border: 2px solid #99a4b7; box-shadow: inset 0 0 0 4px #566075,inset 0 0 0 6px #344055,0 4px #111725; }
+  #field .stone::after { content: ""; position: absolute; inset: 16%; border: 0; opacity: .7;
+    background: linear-gradient(125deg,#bbc6d633 0 37%,transparent 38%); }
+  #field .crate { border: 2px solid #edb678; border-radius: 3px;
+    background: repeating-linear-gradient(90deg,#99522b 0 20%,#613619 20% 24%);
+    box-shadow: inset 0 0 0 3px #c07f48,0 4px #371f12; }
+  #field .crate::after { content: ""; position: absolute; inset: 5%; opacity: 1; border: 0;
+    background: linear-gradient(45deg,transparent 44%,#e4a05c 45% 55%,transparent 56%),
+      linear-gradient(-45deg,transparent 44%,#e4a05c 45% 55%,transparent 56%); }
+  #field .reinforced::after { content: ""; position: absolute; inset: 14% 18%; opacity: .95;
+    border-inline: .45cqw solid #dce9ff; box-shadow: 0 0 0 2px #12223788; }
+  #field .wall::before { content: ""; position: absolute; inset: 0; z-index: 1; opacity: var(--cracks,0);
+    background: #150c0b; filter: drop-shadow(1px 1px white);
+    clip-path: polygon(27% 0,45% 28%,37% 44%,59% 57%,85% 30%,68% 58%,100% 78%,64% 66%,72% 100%,55% 64%,20% 86%,46% 58%,28% 45%,38% 28%); }
+  #field .wall[data-damage="1"]::before { inset: 5% 20% 30% 0; }
+  #field .reinforced[data-damage="3"]::after,
+  #field .reinforced[data-damage="4"]::after { border-left-color: transparent; }
+  #field .reinforced[data-damage="4"]::after { border-right-color: transparent; }
+  #combat { position: fixed; right: 20px; top: 78px; text-align: right; z-index: 6; color: #cad5e4; }
+  #combat div { background: #080e19ed; border-radius: 5px; padding: 7px 10px; margin: 0 0 4px auto;
+    width: fit-content; font: 12px system-ui; box-shadow: 0 2px 6px #0005; }
+  #combat b { font-size: 13px; }
+  #combat .self { text-shadow: 0 0 9px currentColor; }
+  #incoming:not(:empty) { position: fixed; top: 42%; left: 50%; transform: translate(-50%,-50%);
+    z-index: 9; padding: 8px 16px; border-radius: 7px; background: #220f19de; border-bottom: 2px solid #ff687c;
+    color: white; font: 700 clamp(13px,1.5vw,20px) system-ui; white-space: nowrap; }
+  @media(max-width:760px) {
+    #combat { top: 122px; right: 6px; }
+    #combat div, #combat b { font-size: 10px; }
+    #combat div:nth-child(n+3) { display:none; }
+  }
   .tag.dodging + svg { opacity: .6; filter: drop-shadow(0 0 9px #d399ff); }
   .tag.dodging::before { content: ""; position: absolute; inset: -34px; border: 2px solid #e3bcff; border-radius: 50%; }
   .shield { width: 2.5cqw; height: 2.8cqw; transform: translate(-50%, -50%);
@@ -180,8 +212,9 @@
     #banner :is(td,th) { padding: 6px 2px; }
   }
   @media (prefers-reduced-motion: no-preference) {
-    .tag.dodging + svg { animation: jump 180ms ease-in-out; }
-    @keyframes jump { 50% { translate: 0 -1cqw; scale: 1.24; } }
+    /* Scale around the tank center, never the translated SVG viewport. */
+    .tag.dodging + svg :is(.hull,.turret) { animation: jump 180ms ease-in-out; }
+    @keyframes jump { 50% { scale: 1.24; } }
   }
   .tag { position: fixed; left: 0; top: 0; z-index: 1; }
   .tag::after { content: attr(data-label); position: absolute; left: 0;
@@ -270,6 +303,25 @@
     .skill { grid-template-columns: 1fr; }
     .skill svg { display: none; }
   }
+  #prompts { pointer-events: auto; position: fixed; right: 20px; bottom: 12px; width: min(300px, 26vw); z-index: 8; }
+  #prompts #review { position: absolute; bottom: 98px; right: 0; width: min(300px,90vw); box-sizing: border-box; padding: 10px; background: #101925; border: 1px solid #55677c; border-radius: 8px; }
+  #review strong { display:block; color:#a5ffd0; margin-bottom:8px; }
+  #draft { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 24vh; overflow: auto;
+    margin: 0 0 10px; user-select: text; touch-action: pan-y; }
+  #approve { color: #a5ffd0; border-color: #58a47f; }
+  #prompts div { display: flex; gap: 4px; }
+  #prompts input { user-select: text; background: #0d141f; color: white; border: 1px solid #475973;
+    border-radius: 5px; padding: 8px; font: inherit; flex: 1; min-width: 0; }
+  #prompts button { margin: 0; }
+  #queueState { display: block; color: var(--dim); margin-bottom: 4px; font-size: 10px; text-align: right; }
+  #roles { bottom: 70px; }
+  @media(max-width:1050px) {
+    #roles { bottom: 120px; }
+    #prompts { bottom: 164px; right: 8px; width: min(260px, 58vw); }
+    #prompts #review { bottom: 60px; }
+    #prompts:focus-within { width: min(300px, 90vw); }
+    #feed { display:none; }
+  }
 </style>
 </head>
 <body>
@@ -291,11 +343,22 @@
   <small id="mapName"></small><div><div id="clock"></div><small id="mode"></small></div>
   <span data-team="1"><b id="ember">0</b> <em>EMBER</em></span>
 </section>
+<form id="prompts">
+  <article id="review" hidden>
+    <strong>Review next prompt</strong>
+    <p id="draft"></p>
+    <div><button id="approve" type="button">Approve &amp; send</button><button id="reject" type="button">Reject</button></div>
+  </article>
+  <small id="queueState" role="status">Codex prompts · Host approval required</small>
+  <div><input id="prompt" aria-label="Prompt for this Codex thread" placeholder="Suggest a game change…" maxlength="4000" required autocomplete="off"><button id="submitPrompt">Submit</button></div>
+</form>
 <nav class="game" id="roles" aria-label="Choose a team or spectate">
   <button value="volt" data-team="0">Volt <b>0</b></button>
   <button value="ember" data-team="1">Ember <b>0</b></button>
   <button value="spectate">Spectate <b>0</b></button>
 </nav>
+<div id="combat" class="game" role="log" aria-label="Missile hits"></div>
+<div id="incoming" class="game" role="status"></div>
 <div id="feed" role="log" aria-label="Battle activity"></div>
 <div class="game" id="banner" hidden>
   <div id="winner"></div><div id="rematch"></div>

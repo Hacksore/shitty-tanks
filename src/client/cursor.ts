@@ -89,9 +89,12 @@ export function createTank(local: boolean, tag: HTMLElement) {
       trail.delete(echo);
     };
   }
+  const center = { x: 0, y: 0 };
   let frame = 0;
   function draw(now: number) {
     const { x, y, angle } = path.sample(now);
+    center.x = x / field.clientWidth;
+    center.y = y / field.clientHeight;
     tag.style.transform = `translate3d(${x}px,${y}px,0)`;
     tag.style.setProperty("--x", x + "px");
     tag.classList.toggle("below", y < 40 + size() * 24);
@@ -102,6 +105,7 @@ export function createTank(local: boolean, tag: HTMLElement) {
   }
 
   return {
+    center,
     move(p: Player, snap = false, serverTime = 0) {
       tag.hidden = !!p.spectating || !!p.dead;
       cursor.style.display = tag.hidden ? "none" : "";

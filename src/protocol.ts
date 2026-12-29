@@ -46,7 +46,7 @@ export function canFire(p: Player, now: number) {
 export type CombatStats = { shots: number; hits: number; damage: number };
 export type Result = Pick<Player, "id" | "name" | "team" | "bot"> & CombatStats & { frags: number };
 export type Match = {
-  map: number; frags: Record<string, number>; stats: Record<string, CombatStats>; results?: Result[];
+  map: Battlefield; frags: Record<string, number>; stats: Record<string, CombatStats>; results?: Result[];
   phase: "live" | "over"; ends: number; alive: [number, number];
 };
 export type Missile = Point & { id: number; actor: string; name: string; team: Team; angle: number };
@@ -62,41 +62,41 @@ export type Update =
 
 // Use one logical arena for all viewport sizes.
 export const arenaWidth = 1280, arenaHeight = 800;
-// Solid lane dividers in logical arena units.
-export const walls = [284, 484].flatMap(y =>
-  [352, 736].map(x => ({ x, y, width: 192, height: 32 })));
-
-// Reflect cover across the centerline for equal approaches from both spawns.
-function mirrored(...blocks: [number, number, number, number][]) {
-  return blocks.flatMap(([x, y, width, height]) =>
-    [x, arenaWidth - x - width].map(left => ({ x: left, y, width, height })));
-}
-const layouts = [
-  { name: "Foundry", theme: "steel", walls },
-  { name: "Glacier Pass", theme: "ice", walls: mirrored(
-    [410, 106, 56, 192], [410, 502, 56, 192], [540, 364, 52, 72]) },
-  { name: "Sun Temple", theme: "sand", walls: mirrored(
-    [340, 352, 96, 96], [500, 138, 92, 92], [500, 570, 92, 92],
-    [288, 72, 78, 44], [288, 684, 78, 44]) },
-  { name: "Neon Circuit", theme: "neon", walls: [
-    ...mirrored([342, 280, 156, 40], [342, 480, 156, 40], [268, 364, 40, 72]),
-    { x: 618, y: 72, width: 44, height: 222 },
-    { x: 618, y: 506, width: 44, height: 222 },
-  ] },
+export const maps = [
+  { name: "Foundry", theme: "steel", pairs: 6 },
+  { name: "Glacier Pass", theme: "ice", pairs: 5 },
+  { name: "Sun Temple", theme: "sand", pairs: 7 },
+  { name: "Neon Circuit", theme: "neon", pairs: 6 },
 ];
+export type Block = Point & {
+  width: number; height: number; kind: "crate" | "reinforced" | "stone"; hp: number | null;
+};
+export type Battlefield = { index: number; walls: Block[] };
+export const durability = { crate: 3, reinforced: 5, stone: null };
+export const spawnRows = [.5, .275, .725, .105, .895];
 
-const expanded = (blocks: typeof walls, padding: number) => blocks.map(w => ({
-  left: (w.x - padding) / arenaWidth, right: (w.x + w.width + padding) / arenaWidth,
-  top: (w.y - padding) / arenaHeight, bottom: (w.y + w.height + padding) / arenaHeight,
-}));
+function expanded(blocks: Block[], padding: number) {
+  return blocks.map(block => ({
+    block,
+    left: (block.x - padding) / arenaWidth, right: (block.x + block.width + padding) / arenaWidth,
+    top: (block.y - padding) / arenaHeight, bottom: (block.y + block.height + padding) / arenaHeight,
+  }));
+}
+type Bounds = ReturnType<typeof expanded>;
+const cache = new WeakMap<Battlefield, { tankWalls: Bounds; missileWalls: Bounds }>();
+export function geometry(map: Battlefield) {
+  let bounds = cache.get(map);
+  if (!bounds) {
+    bounds = { tankWalls: expanded(map.walls, tankRadius), missileWalls: expanded(map.walls, 4) };
+    cache.set(map, bounds);
+  }
+  return bounds;
+}
 
-export const maps = layouts.map(layout => ({
-  ...layout, tankWalls: expanded(layout.walls, tankRadius), missileWalls: expanded(layout.walls, 4),
-}));
-
-export function obstruction(p: Point, dx: number, dy: number, bounds: typeof maps[number]["tankWalls"]) {
+export function obstruction(p: Point, dx: number, dy: number, bounds: Bounds) {
   let nearest;
   for (const wall of bounds) {
+    if (wall.block.hp === 0) continue;
     const { left, right, top, bottom } = wall;
     if (!dx && (p.x <= left || p.x >= right)) continue;
     if (!dy && (p.y <= top || p.y >= bottom)) continue;
@@ -112,14 +112,17 @@ export function obstruction(p: Point, dx: number, dy: number, bounds: typeof map
   return nearest;
 }
 
-export function guideLength(p: Point, angle: number, map: number) {
+export function guideLength(p: Point, angle: number, map: Battlefield) {
   const dx = Math.cos(angle) / arenaWidth, dy = Math.sin(angle) / arenaHeight;
   const edge = Math.min(dx ? ((dx > 0 ? 1 : 0) - p.x) / dx : Infinity,
     dy ? ((dy > 0 ? 1 : 0) - p.y) / dy : Infinity);
-  const hit = obstruction(p, dx * edge, dy * edge, maps[map].missileWalls);
+  const hit = obstruction(p, dx * edge, dy * edge, geometry(map).missileWalls);
   return edge * (hit?.at ?? 1);
 }
 
 export function heading(from: Point, to: Point) {
   return Math.atan2((to.y - from.y) * arenaHeight, (to.x - from.x) * arenaWidth);
 }
+
+export type Draft = { id: string; text: string };
+export type Snapshot = { first?: Draft; count: number };

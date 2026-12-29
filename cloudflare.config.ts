@@ -8,6 +8,9 @@ export default defineConfig({
     workersDev: true,
     compatibilityDate: "2026-12-01",
     entrypoint,
-    exports: { Room: exports.durableObject({ storage: "sqlite" }) },
+    exports: {
+      Room: exports.durableObject({ storage: "sqlite" }),
+      PromptInbox: exports.durableObject({ storage: "sqlite" }),
+    },
   },
 });

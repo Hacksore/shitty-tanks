@@ -1,13 +1,14 @@
 import type { Effect } from "./sound";
-import { leaderboard, avatar, renderPacks, renderMissiles, renderMap, impactEffect, paintHotbar, get, log, scoreboard, write } from "./arena";
+import { announceHit, leaderboard, avatar, renderPacks, renderMissiles, renderMap, impactEffect, paintHotbar, get, log, scoreboard, write } from "./arena";
 import { canFire, type Dodge, heading, type Point, capacity, teamSize, roomPattern, tick, type Match, type Player, keys, teams, type Update } from "../protocol";
 
 // Audio is optional. Start networking even if the sound module fails to load.
 const soundButton = document.querySelector<HTMLButtonElement>("#sound")!;
+let speakHit: (name: string, lethal: boolean) => void = () => {};
 let play: (effect: Effect, volume?: number, delay?: number) => void = () => {};
 soundButton.disabled = true;
 void import("./sound").then(({ setupSound }) => {
-  play = setupSound(soundButton);
+  ({ play, speakHit } = setupSound(soundButton));
   soundButton.disabled = false;
 }).catch(error => {
   soundButton.textContent = "No audio";
@@ -165,7 +166,7 @@ function updateRoom(update: Update) {
         else if (volt === ember || local?.player.spectating) play("draw", .8, .22);
         else play(local?.player.team === (volt > ember ? 0 : 1) ? "win" : "loss", .85, .22);
       }
-      if (newRound || match.map !== update.match.map) renderMap(update.match.map);
+      renderMap(update.match.map, newRound);
       match = update.match;
       if (newRound || match.phase === "over") showScores = undefined;
       if (newRound && match.phase === "live") flash(`${teamSize}v${teamSize} · Last team standing`);
@@ -241,6 +242,9 @@ function updateRoom(update: Update) {
         const { actor, target, name, team, hp, blocked } = event;
         impactEffect(event, target ? players.get(target)?.player : undefined, !!target && target === local?.player.id);
         if (!target) continue;
+        const victim = players.get(target)!.player;
+        announceHit(event, victim, local!.player);
+        if (actor === local?.player.id && !blocked) speakHit(victim.name, !hp);
         const self = target === local?.player.id;
         if (blocked) {
           play("dodge", self || actor === local?.player.id ? .9 : .25);
@@ -251,7 +255,7 @@ function updateRoom(update: Update) {
         play(!hp ? "down" : "hit", self || actor === local?.player.id ? 1 : .35);
         if (!hp) log(`${name} eliminated ${players.get(target)!.player.name}`, team);
         if (actor === local?.player.id) flash(hp ? `Hit · ${hp} HP left` : "Tank destroyed!");
-        else if (self) flash(hp ? `Hit by ${name} · ${hp} HP` : `Eliminated by ${name}`);
+
       }
     }
   }
@@ -294,7 +298,7 @@ function aim() {
   const p = local?.player;
   if (!p || p.dead || p.spectating || match.phase !== "live") return;
   const angle = pointer ? heading(p, pointer) : p.heading ?? (p.team ? Math.PI : 0);
-  local!.aim(angle, match.map);
+
   if ((mouseFire || spaceFire || xFire) && socket?.readyState === WebSocket.OPEN && canFire(p, time())) {
     socket.send("fire:" + angle);
   }
@@ -303,11 +307,16 @@ function point(event: PointerEvent) {
   const rect = get("field").getBoundingClientRect();
   pointer = { x: (event.clientX - rect.left) / rect.width, y: (event.clientY - rect.top) / rect.height };
 }
-window.addEventListener("pointermove", event => {
-  point(event);
-  if (local && !local.player.dead) local.aim(heading(local.player, pointer!), match.map);
-});
+window.addEventListener("pointermove", point);
+function drawAim(now: number) {
+  if (local && !local.player.dead && !local.player.spectating && match.phase === "live") {
+    local.aim(pointer, match.map, now);
+  }
+  requestAnimationFrame(drawAim);
+}
+requestAnimationFrame(drawAim);
 get("field").addEventListener("pointerdown", event => {
+  if (document.activeElement instanceof HTMLInputElement) document.activeElement.blur();
   if (event.button !== 0) return;
   event.preventDefault();
   point(event);
@@ -404,3 +413,92 @@ window.addEventListener("pageshow", () => {
   if (roomPattern.test(room)) connect();
   else status.value = "Invalid room";
 });
+
+{
+  const form = document.querySelector<HTMLFormElement>("#prompts")!;
+  const input = document.querySelector<HTMLInputElement>("#prompt")!;
+  const state = get("queueState");
+  const review = get("review");
+  const draft = get("draft");
+  const submit = document.querySelector<HTMLButtonElement>("#submitPrompt")!;
+  const ownerPage = import.meta.env.DEV && ["localhost", "127.0.0.1", "[::1]"].includes(location.hostname);
+  let firstId: string | undefined;
+  let deciding = false;
+  let revision = 0;
+  let statusUntil = 0;
+
+  function receipt(text: string) {
+    write(state, text);
+    statusUntil = Date.now() + 4000;
+  }
+
+  async function reviewQueue(action: "list" | "approve" | "reject") {
+    if (!ownerPage || deciding) return;
+    const decision = action !== "list";
+    if (decision && !firstId) return;
+    const request = ++revision;
+    if (decision) {
+      deciding = true;
+      review.querySelectorAll("button").forEach(button => button.disabled = true);
+      write(state, action === "approve" ? "Sending approved prompt…" : "Rejecting…");
+    }
+    try {
+      const response = await fetch("/__local-prompts", {
+        method: "POST", headers: { "Content-Type": "application/json", "X-Tank-Prompt": "1" },
+        body: JSON.stringify({ action, id: firstId }),
+      });
+      if (!response.ok) throw new Error();
+      const data = await response.json();
+      if (request !== revision) return;
+      if (firstId !== data.first?.id) {
+        firstId = data.first?.id;
+        review.hidden = !firstId;
+        write(draft, data.first?.text ?? "");
+        draft.scrollTop = 0;
+      }
+      if (decision) receipt(action === "approve" ? "Sent to Codex" : "Draft rejected");
+      if (Date.now() >= statusUntil) write(state, data.count ? data.count + " awaiting approval" : "Host · No pending prompts");
+    } catch {
+      if (decision) receipt(action === "approve" ? "Delivery unconfirmed · Check Codex before retrying" : "Queue changed · Refreshing");
+    } finally {
+      if (decision) {
+        deciding = false;
+        review.querySelectorAll("button").forEach(button => button.disabled = false);
+      }
+    }
+  }
+
+  form.addEventListener("focusin", release);
+  form.onkeydown = event => {
+    event.stopPropagation();
+    if (event.key === "Escape") input.blur();
+  };
+  form.onkeyup = event => event.stopPropagation();
+  form.onsubmit = async event => {
+    event.preventDefault();
+    const text = input.value.trim();
+    if (!text || submit.disabled) return;
+    submit.disabled = input.readOnly = true;
+    try {
+      const response = await fetch("/prompts", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "add", text }),
+      });
+      if (response.status === 201) {
+        input.value = "";
+        receipt("Submitted for host approval");
+        void reviewQueue("list");
+      } else receipt(response.status === 429 ? "Queue busy · Try again shortly" : "Submission failed · Try again");
+    } catch {
+      receipt("Submission failed · Try again");
+    } finally {
+      submit.disabled = input.readOnly = false;
+    }
+  };
+  if (ownerPage) {
+    get("approve").onclick = () => void reviewQueue("approve");
+    get("reject").onclick = () => void reviewQueue("reject");
+    void reviewQueue("list");
+    window.setInterval(() => { if (!document.hidden) void reviewQueue("list"); }, 2500);
+  } else review.remove();
+}

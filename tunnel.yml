@@ -2,6 +2,6 @@ tunnel: 8605df64-3779-4a6d-bee7-f5e82fb8e15f
 
 ingress:
   - hostname: dev.pi.gg
-    path: '^/(|socket|mac-arrow\.png|src/(client/(main|cursor|arena|sound)|protocol)\.ts|@vite/client|node_modules/\.pnpm/vite@[^/]+/node_modules/vite/dist/client/env\.mjs)$'
+    path: '^/(|socket|prompts|mac-arrow\.png|src/(client/(main|cursor|arena|sound)|protocol)\.ts|@vite/client|node_modules/\.pnpm/vite@[^/]+/node_modules/vite/dist/client/env\.mjs)$'
     service: http://127.0.0.1:5174
   - service: http_status:404

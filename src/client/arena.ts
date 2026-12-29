@@ -1,4 +1,4 @@
-import { ammoAt, magazineSize, reloadTime, arenaWidth, arenaHeight, maps, guideLength, type Play, dodgeCooldown, dodgeTime, burstTime, cooldown, type Missile, type Pack, dodging, boosting, pickups, rechargeTime, teams, type Match, type Player, type Team } from "../protocol";
+import { ammoAt, magazineSize, reloadTime, arenaWidth, arenaHeight, maps, durability, type Battlefield, type Point, heading, guideLength, type Play, dodgeCooldown, dodgeTime, burstTime, cooldown, type Missile, type Pack, dodging, boosting, pickups, rechargeTime, teams, type Match, type Player, type Team } from "../protocol";
 import { createTank } from "./cursor";
 
 export const get = (id: string) => document.getElementById(id)!;
@@ -21,19 +21,60 @@ function layer(name: string) {
   return node;
 }
 
-export function renderMap(index: number) {
-  const { name, theme, walls } = maps[index];
-  document.body.dataset.theme = theme;
-  write(get("mapName"), name);
-  get("field").querySelectorAll(".wall, .burst").forEach(node => node.remove());
-  for (const { x, y, width, height } of walls) {
-    const wall = layer("wall game");
-    wall.style.left = x / arenaWidth * 100 + "%";
-    wall.style.top = y / arenaHeight * 100 + "%";
-    wall.style.width = width / arenaWidth * 100 + "%";
-    wall.style.height = height / arenaHeight * 100 + "%";
-    wall.setAttribute("aria-hidden", "true");
+const obstacles: HTMLElement[] = [];
+export function renderMap(map: Battlefield, reset: boolean) {
+  const { name, theme } = maps[map.index];
+  if (reset) {
+    document.body.dataset.theme = theme;
+    write(get("mapName"), name);
+    get("field").querySelectorAll(".wall, .burst").forEach(node => node.remove());
+    obstacles.length = 0;
+    get("combat").replaceChildren();
+    get("incoming").textContent = "";
   }
+  map.walls.forEach(({ x, y, width, height, kind, hp }, i) => {
+    let wall = obstacles[i];
+    if (!wall) {
+      wall = obstacles[i] = layer("wall game " + kind);
+      wall.style.left = x / arenaWidth * 100 + "%";
+      wall.style.top = y / arenaHeight * 100 + "%";
+      wall.style.width = width / arenaWidth * 100 + "%";
+      wall.style.height = height / arenaHeight * 100 + "%";
+      wall.setAttribute("aria-hidden", "true");
+    }
+    const damage = hp === null ? 0 : durability[kind]! - hp;
+    if (wall.dataset.damage === String(damage)) return;
+    wall.dataset.damage = String(damage);
+    wall.style.setProperty("--cracks", String(Math.min(1, damage * .48)));
+    if (damage && hp && !matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      wall.animate([{ filter: "brightness(2.5)" }, { filter: "none" }], 180);
+    }
+    wall.hidden = hp === 0;
+  });
+}
+
+let incomingTimer = 0;
+export function announceHit(event: Play, victim: Player, me: Player) {
+  const row = document.createElement("div");
+  function label(id: string, name: string, team: Team) {
+    const node = document.createElement("b");
+    node.dataset.team = String(id === me.id ? me.team : team);
+    node.classList.toggle("self", id === me.id);
+    node.textContent = name;
+    return node;
+  }
+  const action = event.blocked ? " broke shield " : event.hp ? " hit " : " eliminated ";
+  row.append(label(event.actor, event.name, event.team), action, label(victim.id, victim.name, victim.team));
+  const feed = get("combat");
+  feed.prepend(row);
+  if (feed.childElementCount > 5) feed.lastElementChild!.remove();
+  window.setTimeout(() => row.remove(), 4200);
+  if (victim.id !== me.id) return;
+  const notice = get("incoming");
+  clearTimeout(incomingTimer);
+  notice.replaceChildren(event.blocked ? "Shield broken by " : event.hp ? "Hit by " : "Eliminated by ",
+    label(event.actor, event.name, event.team), event.hp ? " · " + event.hp + " HP" : "");
+  incomingTimer = window.setTimeout(() => notice.replaceChildren(), 1250);
 }
 
 const packs: HTMLElement[] = [];
@@ -152,13 +193,25 @@ export function avatar(player: Player, local = false) {
   const cursor = createTank(local, tag);
   if (local) tag.classList.add("self");
   let lastTeam: Team | undefined;
+  let shownAngle = player.heading ?? 0;
+  let lastAim = 0;
   return {
     player,
-    aim(angle: number, map: number) {
-      cursor.aim(angle);
+    aim(pointer: Point | undefined, map: Battlefield, now: number) {
+      const origin = cursor.center;
+      let angle = this.player.heading ?? 0;
+      if (pointer) {
+        const distance = Math.hypot((pointer.x - origin.x) * arenaWidth, (pointer.y - origin.y) * arenaHeight);
+        angle = distance < 16 ? shownAngle : heading(origin, pointer);
+      }
+      const delta = angle - shownAngle;
+      const weight = 1 - Math.exp(-Math.max(0, now - lastAim) / 32);
+      shownAngle += Math.atan2(Math.sin(delta), Math.cos(delta)) * weight;
+      lastAim = now;
+      cursor.aim(shownAngle);
       if (!guide) return;
-      guide.style.transform = `rotate(${angle}rad)`;
-      guide.style.width = guideLength(this.player, angle, map) / arenaWidth * 100 + "cqw";
+      guide.style.transform = `rotate(${shownAngle}rad)`;
+      guide.style.width = guideLength(origin, shownAngle, map) / arenaWidth * 100 + "cqw";
     },
     move: cursor.move,
     paint(now: number, live: boolean) {
