@@ -1,4 +1,4 @@
-import { boosting, pickups, rechargeTime, teams, type Match, type Player, type Point, type Team } from "../protocol";
+import { arenaWidth, arenaHeight, walls, dodgeCooldown, dodgeTime, burstTime, cooldown, clashCooldown, dodging, boosting, pickups, rechargeTime, teams, type Match, type Player, type Point, type Team } from "../protocol";
 import { createCursor } from "./cursor";
 
 export const get = (id: string) => document.getElementById(id)!;
@@ -21,6 +21,15 @@ function layer(name: string) {
   return node;
 }
 
+for (const { x, y, width, height } of walls) {
+  const wall = layer("wall game");
+  wall.style.left = x / arenaWidth * 100 + "%";
+  wall.style.top = y / arenaHeight * 100 + "%";
+  wall.style.width = width / arenaWidth * 100 + "%";
+  wall.style.height = height / arenaHeight * 100 + "%";
+  wall.setAttribute("aria-hidden", "true");
+}
+
 const bolts = pickups.map(({ x, y }) => {
   const bolt = layer("bolt game");
   bolt.style.left = x * 100 + "%";
@@ -29,16 +38,28 @@ const bolts = pickups.map(({ x, y }) => {
   return bolt;
 });
 
-export function paintBoost(me: Player, returns: number[], now: number, over: boolean) {
+function paintSlot(id: string, remaining: number, duration: number, active = false) {
+  const slot = get(id);
+  const cooling = remaining > 0 && !active;
+  slot.classList.toggle("cooling", cooling);
+  slot.style.setProperty("--charge", String(cooling ? Math.max(0, 1 - remaining / duration) : 1));
+  write(slot.querySelector("span")!, active ? "NOW" : cooling ?
+    (Math.ceil(remaining / 100) / 10).toFixed(1) + "s" : "READY");
+}
+
+export function paintHotbar(me: Player, returns: number[], now: number, over: boolean) {
   bolts.forEach((bolt, i) => {
     bolt.hidden = over || returns[i] > now;
   });
-  if (me.spectating) return;
-  const remaining = Math.max(0, (me.refillAt ?? 0) - now);
-  const percent = Math.max(0, 1 - remaining / rechargeTime);
-  get("charge").style.transform = `scaleX(${percent})`;
-  write(get("boostState"), boosting(me, now) ? "BOOST!" :
-    remaining ? Math.floor(percent * 100) + "%" : "READY");
+  get("hotbar").hidden = over;
+  if (over || me.spectating || me.dead) return;
+  const evade = (me.dodgeUntil ?? 0) - now;
+  const reload = (me.ready ?? 0) - now;
+  paintSlot("ram", Math.max(reload, evade), evade > reload ? dodgeTime : me.clashed ? clashCooldown : cooldown);
+  paintSlot("boost", Math.max((me.refillAt ?? 0) - now, evade), evade > 0 && !me.refillAt ? dodgeTime : rechargeTime, boosting(me, now));
+  const dodge = (me.dodgeReady ?? 0) - now;
+  const burst = (me.burstUntil ?? 0) - now;
+  paintSlot("dodge", Math.max(dodge, burst), burst > dodge ? burstTime : dodgeCooldown, dodging(me, now));
 }
 
 export function explode(p: Point, team: Team) {
@@ -75,6 +96,8 @@ export function avatar(player: Player, size: number, local = false) {
         cursor.team(p.team);
       }
       tag.classList.toggle("boosting", boosting(p, now));
+      tag.classList.toggle("dodging", dodging(p, now));
+      tag.classList.toggle("recovering", (p.ready ?? 0) > now);
       const label = local ? "YOU" : p.name + (p.bot ? " · BOT" : "");
       if (tag.dataset.label !== label) tag.dataset.label = label;
     },
@@ -100,8 +123,8 @@ export function scoreboard(match: Match, me: Player, now: number) {
   write(get("banner"), over ? winner + " · New round in " + secs : "");
   const reload = (me.ready ?? 0) - now;
   write(get("hint"), over ? "Round complete" : me.spectating ? "Spectating" :
-    me.dead ? "Eliminated · Watching" : reload > 0 ? "Reloading · " + (reload / 1000).toFixed(1) + "s" :
-    "WASD / HJKL · Ram rivals tip-first");
+    me.dead ? "Eliminated · Watching" : dodging(me, now) ? "Dodging" : reload > 0 ? "Recovering · " + (reload / 1000).toFixed(1) + "s" :
+    "Faster charges win · Equal hits bounce");
   write(get("rules"), me.spectating ? "Choose a team to replace a bot" :
-    me.dead ? "Back next round" : "3v3 · Last team standing");
+    me.dead ? "Back next round" : "WASD / HJKL move · Q left / E right relative to facing");
 }

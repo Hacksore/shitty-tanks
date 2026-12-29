@@ -33,3 +33,16 @@ test("bots advance on every tick at the previous average pace", () => {
     assert.ok(Math.abs(distance - speed * .73 * tick / 1000) < 1e-8);
   }
 });
+
+test("bots go around a divider to reach a rival in the next lane", () => {
+  const bot: Player = { id: "b1", bot: true, name: "Bot", team: 0, windows: true,
+    x: 448 / arenaWidth, y: 220 / arenaHeight, refillAt: 10000 };
+  const rival: Player = { ...bot, id: "1", team: 1, bot: false, y: .5 };
+  for (let i = 0; i < 80; i++) {
+    advanceBot(bot, [bot, rival], i * tick);
+    const x = bot.x * arenaWidth, y = bot.y * arenaHeight;
+    assert.ok(x <= 332 || x >= 564 || y <= 264 || y >= 336);
+    if (Math.hypot(x - 448, y - 400) < 50) return;
+  }
+  assert.fail("bot never reached the rival");
+});

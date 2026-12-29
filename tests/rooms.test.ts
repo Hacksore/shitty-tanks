@@ -89,6 +89,11 @@ test("3v3 bot replacement, elimination, rematch, spectators and room capacity", 
     u.match.alive.every(n => n === 3) && u.players.every(p => !p.dead));
   await restarted;
 
+  const sidestep = waitFor(first.socket, u => u.type === "move" &&
+    u.players.some(p => p.id === initial.id && (p.dodgeReady ?? 0) > u.now && (p.dodgeUntil ?? 0) > u.now));
+  first.socket.send("q0");
+  await sidestep;
+
   const other = await join("other&role=spectate");
   assert.equal(other.update.type, "welcome");
   assert.equal(other.update.players.filter(p => p.bot).length, 6);

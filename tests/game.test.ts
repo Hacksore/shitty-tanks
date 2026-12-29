@@ -106,3 +106,100 @@ test("Vim keys map to the same movement bits as WASD", () => {
   assert.deepEqual([keys.KeyH, keys.KeyJ, keys.KeyK, keys.KeyL],
                    [keys.KeyA, keys.KeyS, keys.KeyW, keys.KeyD]);
 });
+
+test("boost wins mutual hits regardless of cursor style or roster order", () => {
+  for (const reverse of [true, false]) {
+    const a = player("a", 0, .5 - 40 / arenaWidth);
+    const b = player("b", 1, .5 + 40 / arenaWidth);
+    b.windows = true;
+    const roster = reverse ? [b, a] : [a, b];
+    const match = start(roster, 0);
+    const previous = new Map([[a, { ...a }], [b, { ...b }]]);
+    advance(a, keys.KeyD, 100, true);
+    advance(b, keys.KeyA, 100);
+    const [hit] = collisions(match, roster, previous, 100);
+    assert.ok(hit.duel);
+    assert.equal(hit.actor, a.id);
+    assert.equal(b.dead, true);
+  }
+});
+
+test("matched charges bounce both players out of reach and interrupt boost", () => {
+  const a = player("a", 0, .46), b = player("b", 1, .54);
+  b.windows = true;
+  const roster = [a, b];
+  const match = start(roster, 0);
+  const previous = new Map([[a, { ...a }], [b, { ...b }]]);
+  advance(a, keys.KeyD, 100, true);
+  advance(b, keys.KeyA, 100, true);
+  assert.ok(collisions(match, roster, previous, 100)[0].clash);
+  assert.deepEqual(match.alive, [1, 1]);
+  assert.ok(a.x < .46 && b.x > .54);
+  for (const p of roster) {
+    assert.equal(p.ready, 450);
+    assert.equal(p.burstUntil, undefined);
+  }
+});
+
+test("a committed burst cannot turn, stop early or dodge", () => {
+  const a = player("a", 0);
+  advance(a, keys.KeyD, 0, true);
+  const x = a.x;
+  advance(a, keys.KeyW, tick, false, "q");
+  advance(a, 0, tick * 2);
+  assert.ok(a.x > x && a.y === .5);
+  assert.equal(a.dodgeReady, undefined);
+  advance(a, keys.KeyW, burstTime);
+  assert.ok(a.y < .5);
+});
+
+test("sidesteps follow facing, respect walls and cooldown, and prevent both hits", () => {
+  const a = player("a", 0), b = player("b", 1);
+  const roster = [a, b];
+  const match = start(roster, 0);
+  a.y = 0;
+  assert.equal(advance(a, 0, 0, false, "q"), false);
+  a.y = .5;
+  assert.ok(advance(a, 0, 0, false, "q"));
+  assert.equal(a.y, .5 - 104 / arenaHeight);
+  assert.equal(advance(a, 0, 200, false, "e"), false);
+  b.y = a.y;
+  const previous = new Map([[a, { x: .48, y: a.y }], [b, { x: .52, y: b.y }]]);
+  assert.deepEqual(collisions(match, roster, previous, 150), []);
+  assert.ok(collisions(match, roster, previous, 180)[0].clash);
+  const y = a.y;
+  assert.ok(advance(a, 0, 2500, false, "e"));
+  assert.ok(a.y > y);
+});
+
+test("lane walls stop a burst, block a full sidestep and allow sliding", () => {
+  const p = player("1", 0, 448 / arenaWidth);
+  p.y = 250 / arenaHeight;
+  advance(p, keys.KeyS, 0, true);
+  assert.equal(p.y * arenaHeight, 264);
+  advance(p, keys.KeyS, tick);
+  assert.equal(p.y * arenaHeight, 264);
+  const x = p.x;
+  advance(p, keys.KeyS | keys.KeyD, burstTime);
+  assert.ok(p.x > x);
+  assert.equal(p.y * arenaHeight, 264);
+
+  const q = player("2", 0, x);
+  q.y = 250 / arenaHeight;
+  advance(q, 0, 0, false, "e");
+  assert.equal(q.y * arenaHeight, 264);
+  assert.equal(advance(q, 0, 3000, false, "e"), false);
+  assert.ok(q.dodgeReady! < 3000);
+});
+
+test("a direct approach beats a glancing tip hit at equal movement speed", () => {
+  const a = player("a", 0), b = player("b", 1, .5 + 55 / arenaWidth);
+  const roster = [a, b];
+  const match = start(roster, 0);
+  const previous = new Map([[a, { ...a }], [b, { ...b }]]);
+  advance(a, keys.KeyD, 100);
+  advance(b, keys.KeyA | keys.KeyW, 100);
+  const [hit] = collisions(match, roster, previous, 100);
+  assert.ok(hit.duel);
+  assert.equal(hit.actor, a.id);
+});

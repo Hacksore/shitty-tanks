@@ -1,7 +1,7 @@
 import { randomName } from "./names";
 import { DurableObject } from "cloudflare:workers";
 import { advance, collect, collisions, advanceBot, finish, smallerTeam, start } from "./game";
-import { teamSize, roundTime, type Team, pickups, type Play, type Point, capacity, roomPattern, tick, type Player, type Update } from "../protocol";
+import { boosting, type Dodge, teamSize, roundTime, type Team, pickups, type Play, type Point, capacity, roomPattern, tick, type Player, type Update } from "../protocol";
 
 export default {
   fetch(request, _env, ctx) {
@@ -21,7 +21,7 @@ export default {
 
 export class Room extends DurableObject {
   private players = new Map<WebSocket, Player>();
-  private inputs = new Map<Player, { held: number; until: number; pending: boolean; boost: boolean }>();
+  private inputs = new Map<Player, { held: number; until: number; pending: boolean; boost: boolean; dodge?: Dodge }>();
   private returns = pickups.map(() => 0);
   private bots = new Set<Player>();
   private eliminated = new Set<string>();
@@ -93,7 +93,7 @@ export class Room extends DurableObject {
   }
 
   private wake() {
-    if (this.loop === undefined && this.match.phase === "live" && (this.bots.size || this.inputs.size)) {
+    if (this.loop === undefined && this.match.phase === "live" && (this.bots.size || this.inputs.size || this.roster().some(p => boosting(p, Date.now())))) {
       this.loop = setTimeout(() => this.step(), tick);
     }
   }
@@ -178,16 +178,18 @@ export class Room extends DurableObject {
       this.wake();
       return;
     }
-    if (player.spectating || player.dead || this.match.phase !== "live" || !/^!?[0-9a-f]$/.test(message)) return;
+    if (player.spectating || player.dead || this.match.phase !== "live" || !/^[!qe]?[0-9a-f]$/.test(message)) return;
     const held = parseInt(message.slice(-1), 16);
     const input = this.inputs.get(player);
-    if (!held) {
+    const dodge = message.length === 2 && (message[0] === "q" || message[0] === "e") ? message[0] : undefined;
+    if (!held && !dodge) {
       // Even a tap shorter than one simulation tick should move the cursor.
       if (input?.pending) input.until = 0;
       else this.inputs.delete(player);
       return;
     }
-    this.inputs.set(player, { held, until: now + 1000, pending: input?.pending ?? true,
+    this.inputs.set(player, { held, until: held ? now + 1000 : 0, pending: !!dodge || message.startsWith("!") || (input?.pending ?? true),
+      dodge: dodge ?? input?.dodge,
       boost: message.startsWith("!") || !!input?.boost });
     this.wake();
   }
@@ -208,11 +210,14 @@ export class Room extends DurableObject {
         moved = advanceBot(p, roster, now);
       } else {
         const input = this.inputs.get(p);
-        if (!input) continue;
-        if (now >= input.until) this.inputs.delete(p);
-        if (!input.pending && now >= input.until) continue;
-        moved = advance(p, input.held, now, input.boost);
-        input.pending = input.boost = false;
+        if (input && now >= input.until) this.inputs.delete(p);
+        if (input && (input.pending || now < input.until)) {
+          moved = advance(p, input.held, now, input.boost, input.dodge);
+          input.pending = input.boost = false;
+          delete input.dodge;
+        } else if (boosting(p, now)) {
+          moved = advance(p, 0, now);
+        }
       }
       if (moved) {
         previous.set(p, from);

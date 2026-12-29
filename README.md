@@ -20,7 +20,7 @@ Every round is **3v3**. Open a room alone to play alongside two bots against
 three bots. New arrivals replace bots, and bots take over disconnected players.
 The top scoreboard shows survivors. The team buttons show human seats taken.
 
-Steer with WASD or Vim keys (H left, J down, K up, L right). Release to stop.
+Steer with WASD or Vim keys (H left, J down, K up, L right). Release to stop normal movement.
 Crash tip-first into a rival to eliminate them for the round. After a hit,
 your attack takes 1.25 seconds to recharge. Eliminate the entire opposing
 team to win. At 90 seconds the team with more survivors wins, or the round
@@ -29,6 +29,20 @@ ends in a draw. All six cursors return after a six-second intermission.
 Tap Shift or Space while moving to boost at 2.75× speed for 200 ms. The bar refills
 in five seconds. Run over a lightning bolt to refill instantly. Each bolt is shared
 by the room and returns after eight seconds. Full bars leave pickups available.
+
+Boost locks your direction for the burst. When both tips connect in the same
+tick, the faster approach wins. Aim straight at your opponent to maximize
+closing speed. Within 8% of each other, both players bounce and lose their
+attack for 350 ms. A clean side hit still beats a charge that misses.
+
+Tap Q or E to sidestep left or right relative to your movement (or your last
+heading when stopped). You move 104 units sideways and can neither hit nor be
+hit for 180 ms. Dodge recharges in 2.5 seconds. You cannot dodge during a
+boost or boost during a dodge.
+
+The bottom hotbar shows ram, boost and dodge availability. Striped walls divide
+the three lanes. Move diagonally into a wall to slide along it. Boosts and
+sidesteps cannot cross walls, so leave room to dodge before committing.
 
 The server moves cursors at 240 arena units per second at 20 Hz. It checks the
 swept tip against each body in a shared 1280 × 800 arena. Display zoom and

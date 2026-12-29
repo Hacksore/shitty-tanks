@@ -1,5 +1,5 @@
-import { avatar, explode, paintBoost, get, log, scoreboard, write } from "./arena";
-import { cursorScale, capacity, teamSize, roomPattern, tick, type Match, type Player, keys, teams, type Update } from "../protocol";
+import { avatar, explode, paintHotbar, get, log, scoreboard, write } from "./arena";
+import { type Dodge, cursorScale, capacity, teamSize, roomPattern, tick, type Match, type Player, keys, teams, type Update } from "../protocol";
 
 const params = new URLSearchParams(location.search);
 const room = params.get("room")?.toLowerCase() ?? "main";
@@ -136,11 +136,15 @@ function updateRoom(update: Update) {
       root.classList.add("connected");
     }
     if (update.type === "match") {
-      for (const { actor, target, hit } of update.plays ?? []) {
+      for (const { actor, target, hit, clash, duel } of update.plays ?? []) {
         const { team, name } = players.get(actor)!.player;
+        if (clash) {
+          if (actor === local?.player.id || target === local?.player.id) flash("Clash · Even speed!");
+          continue;
+        }
         explode(hit, team);
         log(`${name} eliminated ${players.get(target)!.player.name}`, team);
-        if (actor === local?.player.id) flash("Direct hit!");
+        if (actor === local?.player.id) flash(duel ? "Charge won!" : "Direct hit!");
         else if (target === local?.player.id) flash(`Eliminated by ${name}`);
       }
     }
@@ -172,9 +176,9 @@ function connect() {
   };
 }
 
-function sendKeys(boost = false) {
+function sendKeys(boost = false, dodge?: Dodge) {
   if (socket?.readyState === WebSocket.OPEN && local && !local.player.spectating && !local.player.dead && match.phase === "live") {
-    socket.send((boost ? "!" : "") + held.toString(16));
+    socket.send((dodge ?? (boost ? "!" : "")) + held.toString(16));
   }
 }
 
@@ -182,6 +186,10 @@ function steer(event: KeyboardEvent) {
   if (!local || local.player.dead || match.phase !== "live" || local.player.spectating || (event.code === "Space" && event.target instanceof HTMLButtonElement)) return;
   const down = event.type === "keydown";
   if (down && (event.ctrlKey || event.metaKey || event.altKey)) return;
+  if (event.code === "KeyQ" || event.code === "KeyE") {
+    if (down && !event.repeat) sendKeys(false, event.code === "KeyQ" ? "q" : "e");
+    return;
+  }
   if (event.code === "Space" || event.code === "ShiftLeft" || event.code === "ShiftRight") {
     if (event.code === "Space") event.preventDefault();
     if (!down) boostKeys.delete(event.code);
@@ -220,7 +228,7 @@ window.setInterval(() => {
   if (!local) return;
   const now = time();
   for (const view of players.values()) view.paint(now);
-  paintBoost(local.player, returns, now, match.phase === "over");
+  paintHotbar(local.player, returns, now, match.phase === "over");
   scoreboard(match, local.player, now);
 }, tick);
 

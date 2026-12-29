@@ -4,6 +4,13 @@ export const keys = { KeyW: 1, KeyK: 1, KeyA: 2, KeyH: 2, KeyS: 4, KeyJ: 4, KeyD
 export const speed = 240;
 export const cursorScale = 2.5;
 export const burstTime = 200;
+export const clashCooldown = 350;
+export const dodgeTime = 180;
+export const dodgeCooldown = 2500;
+export type Dodge = "q" | "e";
+export function dodging(p: Player, now: number) {
+  return (p.dodgeUntil ?? 0) > now;
+}
 export const rechargeTime = 5000;
 export const pickupTime = 8000;
 export const pickups = [
@@ -22,10 +29,11 @@ export type Team = 0 | 1;
 export type Point = { x: number; y: number };
 export type Player = Point & {
   id: string; name: string; windows: boolean; team: Team; spectating?: boolean;
-  burstUntil?: number; refillAt?: number; heading?: number; bot?: boolean; dead?: boolean; ready?: number;
+  dodgeUntil?: number; dodgeReady?: number;
+  burstUntil?: number; refillAt?: number; heading?: number; bot?: boolean; dead?: boolean; ready?: number; clashed?: boolean;
 };
 export type Match = { phase: "live" | "over"; ends: number; alive: [number, number] };
-export type Play = { actor: string; target: string; hit: Point };
+export type Play = { actor: string; target: string; hit: Point; clash?: boolean; duel?: boolean };
 export type Update =
   | { type: "welcome"; id: string; players: Player[]; match: Match; now: number; returns: number[] }
   | { type: "match"; players: Player[]; match: Match; now: number; returns: number[]; plays?: Play[] }
@@ -36,6 +44,10 @@ export type Update =
 
 // Use one logical arena for all viewport sizes. The arrow points along its velocity.
 export const arenaWidth = 1280, arenaHeight = 800;
+// Solid lane dividers in logical arena units.
+export const walls = [284, 484].flatMap(y =>
+  [352, 736].map(x => ({ x, y, width: 192, height: 32 })));
+
 export function heading(from: Point, to: Point) {
   return Math.atan2((to.y - from.y) * arenaHeight, (to.x - from.x) * arenaWidth);
 }
@@ -46,7 +58,7 @@ export function impact(from: Point, to: Player, target: Point, previousTarget = 
   const dx = (to.x - from.x) * arenaWidth, dy = (to.y - from.y) * arenaHeight;
   const length = Math.hypot(dx, dy);
   if (!length) return Infinity;
-  const reach = (to.windows ? 10.8 : 8.7) * cursorScale;
+  const reach = 10 * cursorScale; // Cosmetic cursor styles have equal reach.
   const extent = (2 + 8) * cursorScale; // Combined tip and body half-widths.
   const x = (from.x - previousTarget.x) * arenaWidth;
   const y = (from.y - previousTarget.y) * arenaHeight;
