@@ -2,6 +2,7 @@ export const capacity = 100;
 export const tick = 50;
 export const keys = { KeyW: 1, KeyK: 1, KeyA: 2, KeyH: 2, KeyS: 4, KeyJ: 4, KeyD: 8, KeyL: 8 } as const;
 export const speed = 240;
+export const cursorScale = 2.5;
 export const burstTime = 200;
 export const rechargeTime = 5000;
 export const pickupTime = 8000;
@@ -63,13 +64,14 @@ export function heading(from: Point, to: Point) {
   return Math.atan2((to.y - from.y) * arenaHeight, (to.x - from.x) * arenaWidth);
 }
 
-// Sweep a 4x4 tip against a 16x16 body in relative space. Return the first
+// Sweep the scaled tip against the scaled body in relative space. Return the first
 // contact within the tick, or Infinity when the two AABBs never overlap.
 export function impact(from: Point, to: Player, target: Point, previousTarget = target) {
   const dx = (to.x - from.x) * arenaWidth, dy = (to.y - from.y) * arenaHeight;
   const length = Math.hypot(dx, dy);
   if (!length) return Infinity;
-  const reach = to.windows ? 10.8 : 8.7;
+  const reach = (to.windows ? 10.8 : 8.7) * cursorScale;
+  const extent = (2 + 8) * cursorScale; // Combined tip and body half-widths.
   const x = (from.x - previousTarget.x) * arenaWidth;
   const y = (from.y - previousTarget.y) * arenaHeight;
   if (x * dx + y * dy >= 0) return Infinity;
@@ -77,8 +79,8 @@ export function impact(from: Point, to: Player, target: Point, previousTarget = 
   const vy = dy - (target.y - previousTarget.y) * arenaHeight;
   let enter = 0, exit = 1;
   function overlaps(offset: number, velocity: number) {
-    if (!velocity) return Math.abs(offset) <= 10;
-    const first = (-10 - offset) / velocity, last = (10 - offset) / velocity;
+    if (!velocity) return Math.abs(offset) <= extent;
+    const first = (-extent - offset) / velocity, last = (extent - offset) / velocity;
     enter = Math.max(enter, Math.min(first, last));
     exit = Math.min(exit, Math.max(first, last));
     return enter <= exit;

@@ -68,7 +68,7 @@
     font: bold 12px ui-monospace, monospace; white-space: nowrap; background: #090c12da; padding: 3px 5px; border-radius: 4px; }
   .tag.self::after { border: 1px solid currentColor; }
   .tag.below::after { bottom: auto; top: var(--gap, 16px); }
-  .tag.shield::before { content: ""; position: absolute; inset: -24px; border: 2px dashed;
+  .tag.shield::before { content: ""; position: absolute; inset: calc(-1 * var(--gap)); border: 2px dashed;
     border-radius: 50%; opacity: .65; }
   .burst { position: fixed; z-index: 6; pointer-events: none; }
   .burst::before, .burst::after { content: ""; position: absolute; inset: -25px;

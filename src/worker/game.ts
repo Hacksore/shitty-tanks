@@ -5,7 +5,7 @@ export function advance(p: Player, held: number, now = Date.now(), boost = false
   const dy = Number(!!(held & keys.KeyS)) - Number(!!(held & keys.KeyW));
   if (!dx && !dy) return false;
   const activate = boost && (p.refillAt ?? 0) <= now && !boosting(p, now);
-  const multiplier = activate || boosting(p, now) ? 4 : 1;
+  const multiplier = activate || boosting(p, now) ? 2.75 : 1;
   const step = speed * multiplier * tick / 1000 / Math.hypot(dx, dy);
   const x = Math.min(1, Math.max(0, p.x + dx * step / arenaWidth));
   const y = Math.min(1, Math.max(0, p.y + dy * step / arenaHeight));

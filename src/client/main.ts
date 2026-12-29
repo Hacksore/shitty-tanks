@@ -1,11 +1,11 @@
 import { avatar, explode, paintBoost, get, log, scoreboard, write } from "./arena";
-import { impact, heading, capacity, cooldown, respawn, roomPattern, tick, type Match, type Player, keys, teams, type Update } from "../protocol";
+import { cursorScale, impact, heading, capacity, cooldown, respawn, roomPattern, tick, type Match, type Player, keys, teams, type Update } from "../protocol";
 
 const params = new URLSearchParams(location.search);
 const room = params.get("room")?.toLowerCase() ?? "main";
 const style = params.get("cursor");
 const windows = style === "win" || (style !== "mac" && /^Win/i.test(navigator.platform));
-const size = Math.min(5, Math.max(0.25, Number(params.get("size")) || 1));
+const size = Math.min(5, Math.max(0.25, Number(params.get("size")) || cursorScale));
 const root = document.documentElement;
 const badge = document.querySelector("aside")!;
 const status = document.querySelector("output")!;

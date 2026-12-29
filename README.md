@@ -9,7 +9,7 @@ case-insensitive and accept 1–32 letters (a–z), digits, hyphens or underscor
 Anyone with the room name can join. Full rooms retry automatically.
 
 Try `?cursor=win`,
-`?cursor=mac` or `?size=2`. The size setting affects your own view.
+`?cursor=mac` or `?size=2`. The default size is 2.5×. Size overrides affect only your view.
 
 ## Box Out
 
@@ -22,7 +22,7 @@ protection, shown by a dashed ring. Successful impacts take 1.25 seconds to
 recharge. Volt uses blue squares and Ember
 uses yellow triangles.
 
-Tap Shift or Space while moving to boost at 4× speed for 200 ms. The bar refills
+Tap Shift or Space while moving to boost at 2.75× speed for 200 ms. The bar refills
 in five seconds. Run over a lightning bolt to refill instantly. Each bolt is shared
 by the room and returns after eight seconds. Full bars leave pickups available.
 

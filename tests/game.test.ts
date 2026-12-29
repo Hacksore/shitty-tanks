@@ -12,7 +12,8 @@ test("swept tip AABB catches tunneling and rejects near misses, idle and reverse
   const from = { x: .2, y: .5 };
   const actor = player("1", 0, .8);
   assert.ok(impact(from, actor, target) < .5);
-  assert.equal(impact(from, actor, { x: .5, y: .514 }), Infinity);
+  assert.ok(impact(from, actor, { x: .5, y: .5 + 24 / arenaHeight }) < 1);
+  assert.equal(impact(from, actor, { x: .5, y: .5 + 26 / arenaHeight }), Infinity);
   assert.equal(impact(actor, actor, target), Infinity);
   assert.equal(impact({ x: .502, y: .5 }, actor, target), Infinity);
   assert.ok(impact(from, player("1", 0, .487), target) < 1);
@@ -76,7 +77,7 @@ test("boost consumes a full charge and cannot repeat until charged", () => {
   const p = player("1", 0, .1);
   const step = speed * tick / 1000 / arenaWidth;
   for (let now = 0; now < burstTime; now += tick) advance(p, keys.KeyD, now, true);
-  assert.ok(Math.abs(p.x - (.1 + step * 4 * burstTime / tick)) < 1e-8);
+  assert.ok(Math.abs(p.x - (.1 + step * 2.75 * burstTime / tick)) < 1e-8);
   assert.equal(p.refillAt, rechargeTime);
   const end = p.x;
   advance(p, keys.KeyD, burstTime, true);
