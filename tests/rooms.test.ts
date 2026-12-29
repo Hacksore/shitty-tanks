@@ -20,7 +20,10 @@ test("5v5 team swaps, bot replacement, elimination, rematch, spectators and room
   }
   const added = await post("/prompts", {action: "add", text: "Sample draft"});
   assert.equal(added.status, 201);
-  assert.equal(await added.text(), "");
+  const receipt = await added.json();
+  assert.deepEqual(Object.keys(receipt), ["id"]);
+  const lookup = await post("/prompts", {action: "status", ids: [receipt.id, crypto.randomUUID()]});
+  assert.deepEqual(await lookup.json(), { [receipt.id]: "pending" });
   for (const action of ["list", "approve", "reject", "remove"]) {
     assert.equal((await post("/prompts", {action})).status, 403);
   }

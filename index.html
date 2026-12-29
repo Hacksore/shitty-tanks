@@ -304,21 +304,45 @@
     .skill svg { display: none; }
   }
   #prompts { pointer-events: auto; position: fixed; right: 20px; bottom: 12px; width: min(300px, 26vw); z-index: 8; }
-  #prompts #review { position: absolute; bottom: 98px; right: 0; width: min(300px,90vw); box-sizing: border-box; padding: 10px; background: #101925; border: 1px solid #55677c; border-radius: 8px; }
+  #prompts #review { position: absolute; bottom: calc(100% + 48px); right: 0; width: min(320px,90vw); box-sizing: border-box; padding: 10px; background: #101925; border: 1px solid #55677c; border-radius: 8px; }
   #review strong { display:block; color:#a5ffd0; margin-bottom:8px; }
   #draft { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 24vh; overflow: auto;
     margin: 0 0 10px; user-select: text; touch-action: pan-y; }
   #approve { color: #a5ffd0; border-color: #58a47f; }
-  #prompts div { display: flex; gap: 4px; }
-  #prompts input { user-select: text; background: #0d141f; color: white; border: 1px solid #475973;
-    border-radius: 5px; padding: 8px; font: inherit; flex: 1; min-width: 0; }
+  #prompts .actions { display: flex; align-items: center; gap: 5px; }
+  .markdown { white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.5; }
+  .markdown ul { margin: 0; padding-inline-start: 1.45em; }
+  .markdown li::marker { color: #87cbff; }
+  .markdown p { margin: 0; min-height: 1.5em; }
+  #composer { padding: 6px; border: 1px solid #475973; background: #0d141ff7; border-radius: 8px; }
+  #composer:focus-within { border-color: #81b9ea; }
+  #composer .actions { margin-top: 4px; }
+  #composer .actions button { padding: 4px 7px; font-size: 11px; }
+  #composer .actions #submitPrompt { margin-left: auto; background: #193957; border-color: #396789; }
+  #composer .actions [aria-pressed=true] { color: #a5ffd0; }
+  #preview, #prompt { width: 100%; min-height: 3em; max-height: 19vh; box-sizing: border-box;
+    background: transparent; border: none; outline: none; color: white; font: inherit; line-height: 1.5;
+    overflow: auto; padding: 0 3px; resize: none; user-select: text; touch-action: pan-y; }
+  #prompt::placeholder { color: #8999b0; }
+  #prompt:not([hidden]) { display: block; }
+  #prompts:focus-within { width: min(340px, 28vw); }
   #prompts button { margin: 0; }
+  #history { margin-bottom: 8px; background: #0c141ff5; border: 1px solid #35465b; border-radius: 8px; }
+  #history > strong { display: block; padding: 8px 10px; font-size: 11px; color: #d8e5f6; }
+  #submissions { list-style: none; margin: 0; padding: 0; overflow: auto; max-height: min(20vh, 168px);
+    overscroll-behavior: contain; touch-action: pan-y; user-select: text; }
+  #submissions > li { padding: 8px 10px; border-top: 1px solid #293748; display: flex; gap: 8px; align-items: start; }
+  #submissions .markdown { flex: 1; min-width: 0; }
+  #submissions [data-status] { order: 1; font-size: 10px; line-height: 18px; padding: 0 6px;
+    border-radius: 5px; color: #ffcd80; background: color-mix(in srgb, currentColor 10%, transparent); }
+  #submissions [data-status="approved"] { color: #89ffc5; }
+  #submissions [data-status="rejected"] { color: #ff91a4; }
   #queueState { display: block; color: var(--dim); margin-bottom: 4px; font-size: 10px; text-align: right; }
-  #roles { bottom: 70px; }
+  #roles { bottom: calc(var(--prompt-height, 100px) + 20px); }
   @media(max-width:1050px) {
     #roles { bottom: 120px; }
     #prompts { bottom: 164px; right: 8px; width: min(260px, 58vw); }
-    #prompts #review { bottom: 60px; }
+    #prompts #review { bottom: calc(100% + 8px); }
     #prompts:focus-within { width: min(300px, 90vw); }
     #feed { display:none; }
   }
@@ -346,11 +370,23 @@
 <form id="prompts">
   <article id="review" hidden>
     <strong>Review next prompt</strong>
-    <p id="draft"></p>
-    <div><button id="approve" type="button">Approve &amp; send</button><button id="reject" type="button">Reject</button></div>
+    <div class="markdown" id="draft"></div>
+    <div class="actions"><button id="approve" type="button">Approve &amp; send</button><button id="reject" type="button">Reject</button></div>
   </article>
+  <div id="history" hidden>
+    <strong>Your prompt queue</strong>
+    <ol id="submissions" aria-live="polite" aria-label="Your submitted prompts"></ol>
+  </div>
   <small id="queueState" role="status">Codex prompts · Host approval required</small>
-  <div><input id="prompt" aria-label="Prompt for this Codex thread" placeholder="Suggest a game change…" maxlength="4000" required autocomplete="off"><button id="submitPrompt">Submit</button></div>
+  <div id="composer">
+    <textarea id="prompt" aria-label="Prompt for this Codex thread" rows="2" placeholder="Suggest a game change…&#10;Shift+Enter for a new line" maxlength="4000" required autocomplete="off"></textarea>
+    <div id="preview" class="markdown" hidden></div>
+    <div class="actions">
+      <button type="button" id="bullet" title="Toggle bullets on selected lines">• List</button>
+      <button type="button" id="togglePreview" aria-pressed="false">Preview</button>
+      <button id="submitPrompt" title="Submit for approval (Ctrl or ⌘ + Enter)">Submit</button>
+    </div>
+  </div>
 </form>
 <nav class="game" id="roles" aria-label="Choose a team or spectate">
   <button value="volt" data-team="0">Volt <b>0</b></button>

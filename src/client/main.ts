@@ -1,6 +1,6 @@
 import type { Effect } from "./sound";
 import { announceHit, leaderboard, avatar, renderPacks, renderMissiles, renderMap, impactEffect, paintHotbar, get, log, scoreboard, write } from "./arena";
-import { canFire, type Dodge, heading, type Point, capacity, teamSize, roomPattern, tick, type Match, type Player, keys, teams, type Update } from "../protocol";
+import { type Decision, canFire, type Dodge, heading, type Point, capacity, teamSize, roomPattern, tick, type Match, type Player, keys, teams, type Update } from "../protocol";
 
 // Audio is optional. Start networking even if the sound module fails to load.
 const soundButton = document.querySelector<HTMLButtonElement>("#sound")!;
@@ -314,7 +314,7 @@ function drawAim(now: number) {
 }
 requestAnimationFrame(drawAim);
 get("field").addEventListener("pointerdown", event => {
-  if (document.activeElement instanceof HTMLInputElement) document.activeElement.blur();
+  if (document.activeElement instanceof HTMLInputElement || document.activeElement instanceof HTMLTextAreaElement) document.activeElement.blur();
   if (event.button !== 0) return;
   event.preventDefault();
   point(event);
@@ -412,9 +412,190 @@ window.addEventListener("pageshow", () => {
   else status.value = "Invalid room";
 });
 
+// Only list syntax is interpreted. Drafts from other players are always text.
+const bulletLine = /^( *)([-*+]) +(.*)$/;
+function renderMarkdown(container: HTMLElement, text: string) {
+  const nodes = document.createDocumentFragment();
+  const lists: HTMLUListElement[] = [];
+  for (const line of text.split("\n")) {
+    const bullet = bulletLine.exec(line);
+    if (!bullet) {
+      lists.length = 0;
+      const paragraph = document.createElement("p");
+      paragraph.textContent = line;
+      nodes.append(paragraph);
+      continue;
+    }
+    const level = Math.min(Math.floor(bullet[1].length / 2), lists.length, 6);
+    lists.length = Math.min(lists.length, level + 1);
+    if (!lists[level]) {
+      const list = document.createElement("ul");
+      (level ? lists[level - 1].lastElementChild! : nodes).append(list);
+      lists.push(list);
+    }
+    const item = document.createElement("li");
+    item.textContent = bullet[3];
+    lists[level].append(item);
+  }
+  container.replaceChildren(nodes);
+}
+
+function submittedPrompts() {
+  type Entry = { id: string; text: string; status: "pending" | Decision | "unavailable" };
+  const labels = { pending: "Pending", approved: "Approved", rejected: "Rejected", unavailable: "Status unavailable" };
+  const list = get("submissions");
+  const key = "tank-prompt-history";
+  let entries: Entry[] = [];
+  try {
+    const saved = JSON.parse(sessionStorage.getItem(key) ?? "[]");
+    if (Array.isArray(saved)) entries = saved.filter(item => typeof item?.id === "string" &&
+      typeof item.text === "string" && Object.hasOwn(labels, item.status)).slice(0, 50);
+  } catch { /* Private browsing may disable storage. */ }
+
+  function paint() {
+    get("history").hidden = !entries.length;
+    list.replaceChildren(...entries.map(entry => {
+      const card = document.createElement("li");
+      const status = document.createElement("span");
+      status.dataset.status = entry.status;
+      status.textContent = labels[entry.status];
+      const content = document.createElement("div");
+      content.className = "markdown";
+      renderMarkdown(content, entry.text);
+      card.append(status, content);
+      return card;
+    }));
+    try { sessionStorage.setItem(key, JSON.stringify(entries)); } catch { /* In-memory history still works. */ }
+  }
+
+  let checking = false;
+  async function refresh() {
+    const pending = entries.filter(item => item.status === "pending");
+    if (checking || !pending.length || document.hidden) return;
+    checking = true;
+    try {
+      const response = await fetch("/prompts", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "status", ids: pending.map(item => item.id) }),
+      });
+      if (!response.ok) return;
+      const statuses = await response.json();
+      let changed = false;
+      for (const item of pending) {
+        const status = statuses[item.id];
+        if (status === "pending") continue;
+        item.status = status === "approved" || status === "rejected" ? status : "unavailable";
+        changed = true;
+      }
+      if (changed) paint();
+    } catch { /* Retry on the next poll. */ }
+    finally { checking = false; }
+  }
+
+  paint();
+  void refresh();
+  window.setInterval(refresh, 2500);
+  document.addEventListener("visibilitychange", refresh);
+  return {
+    refresh,
+    add(id: string, text: string) {
+      entries.unshift({ id, text, status: "pending" });
+      if (entries.length > 50) entries.pop();
+      paint();
+      list.scrollTop = 0;
+    },
+  };
+}
+
+function setupComposer(input: HTMLTextAreaElement, form: HTMLFormElement) {
+  const preview = get("preview");
+  const toggle = get("togglePreview");
+  const bullet = document.querySelector<HTMLButtonElement>("#bullet")!;
+  const resize = () => {
+    if (input.hidden) return;
+    input.style.height = "auto";
+    input.style.height = input.scrollHeight + "px";
+  };
+  input.addEventListener("input", resize);
+  window.addEventListener("resize", resize);
+  new ResizeObserver(() => {
+    root.style.setProperty("--prompt-height", form.offsetHeight + "px");
+  }).observe(form);
+
+  function edit(focus: boolean) {
+    preview.hidden = true;
+    input.hidden = bullet.disabled = false;
+    toggle.setAttribute("aria-pressed", "false");
+    write(toggle, "Preview");
+    if (focus) input.focus();
+    resize();
+  }
+  toggle.onclick = () => {
+    if (input.hidden) return edit(true);
+    if (!input.value.trim()) return input.focus();
+    renderMarkdown(preview, input.value);
+    input.hidden = bullet.disabled = true;
+    preview.hidden = false;
+    toggle.setAttribute("aria-pressed", "true");
+    write(toggle, "Edit");
+  };
+
+  function replace(start: number, end: number, value: string, select = false) {
+    if (input.readOnly || input.value.length - (end - start) + value.length > input.maxLength) return;
+    input.setRangeText(value, start, end, select ? "select" : "end");
+    input.focus();
+    resize();
+    if (input.selectionEnd === input.value.length) input.scrollTop = input.scrollHeight;
+  }
+  function formatLines(mode: "toggle" | "indent" | "outdent") {
+    const { value, selectionStart: from, selectionEnd: to } = input;
+    const start = value.slice(0, from).lastIndexOf("\n") + 1;
+    const next = value.indexOf("\n", to > from && value[to - 1] === "\n" ? to - 1 : to);
+    const end = next < 0 ? value.length : next;
+    const lines = value.slice(start, end).split("\n");
+    const listed = lines.every(line => bulletLine.test(line));
+    const result = lines.map(line => {
+      if (mode === "indent") return "  " + line;
+      if (mode === "outdent") return line.replace(/^ {1,2}/, "");
+      return listed ? line.replace(bulletLine, "$1$3") : bulletLine.test(line) ? line : line.replace(/^( *)/, "$1- ");
+    }).join("\n");
+    replace(start, end, result, lines.length > 1);
+  }
+  bullet.onclick = () => formatLines("toggle");
+  input.onkeydown = event => {
+    if (event.isComposing || input.readOnly) return;
+    if (event.key === "Enter" && event.shiftKey) {
+      event.preventDefault();
+      replace(input.selectionStart, input.selectionEnd, "\n");
+      return;
+    }
+    if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) {
+      event.preventDefault();
+      form.requestSubmit();
+      return;
+    }
+    const { selectionStart: from, selectionEnd: to, value } = input;
+    const start = value.slice(0, from).lastIndexOf("\n") + 1;
+    const line = value.slice(start).split("\n", 1)[0];
+    const match = bulletLine.exec(line);
+    if (!match) return;
+    if (event.key === "Tab" && !event.ctrlKey && !event.metaKey) {
+      event.preventDefault();
+      formatLines(event.shiftKey ? "outdent" : "indent");
+    } else if (event.key === "Enter" && !event.shiftKey && from === to && from > start + match[1].length + 1) {
+      event.preventDefault();
+      if (match[3].trim()) replace(from, to, "\n" + match[1] + match[2] + " ");
+      else replace(start, start + line.length, "");
+    }
+  };
+  return () => edit(false);
+}
+
 {
   const form = document.querySelector<HTMLFormElement>("#prompts")!;
-  const input = document.querySelector<HTMLInputElement>("#prompt")!;
+  const input = document.querySelector<HTMLTextAreaElement>("#prompt")!;
+  const resetComposer = setupComposer(input, form);
+  const submissions = submittedPrompts();
   const state = get("queueState");
   const review = get("review");
   const draft = get("draft");
@@ -428,6 +609,9 @@ window.addEventListener("pageshow", () => {
   function receipt(text: string) {
     write(state, text);
     statusUntil = Date.now() + 4000;
+    window.setTimeout(() => {
+      if (Date.now() >= statusUntil && state.textContent === text) write(state, "Codex prompts · Host approval required");
+    }, 4100);
   }
 
   async function reviewQueue(action: "list" | "approve" | "reject") {
@@ -451,10 +635,13 @@ window.addEventListener("pageshow", () => {
       if (firstId !== data.first?.id) {
         firstId = data.first?.id;
         review.hidden = !firstId;
-        write(draft, data.first?.text ?? "");
+        renderMarkdown(draft, data.first?.text ?? "");
         draft.scrollTop = 0;
       }
-      if (decision) receipt(action === "approve" ? "Sent to Codex" : "Draft rejected");
+      if (decision) {
+        receipt(action === "approve" ? "Sent to Codex" : "Draft rejected");
+        void submissions.refresh();
+      }
       if (Date.now() >= statusUntil) write(state, data.count ? data.count + " awaiting approval" : "Host · No pending prompts");
     } catch {
       if (decision) receipt(action === "approve" ? "Delivery unconfirmed · Check Codex before retrying" : "Queue changed · Refreshing");
@@ -483,7 +670,10 @@ window.addEventListener("pageshow", () => {
         body: JSON.stringify({ action: "add", text }),
       });
       if (response.status === 201) {
+        const { id } = await response.json();
+        submissions.add(id, text);
         input.value = "";
+        resetComposer();
         receipt("Submitted for host approval");
         void reviewQueue("list");
       } else receipt(response.status === 429 ? "Queue busy · Try again shortly" : "Submission failed · Try again");

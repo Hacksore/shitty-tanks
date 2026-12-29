@@ -7,10 +7,12 @@ import { promptQueue } from "../src/prompt-queue.ts";
 test("prompts require separate local approval in FIFO order, including after failure", async t => {
   const sent: string[] = [];
   let fail = true;
+  const decisions: string[] = [];
   const queue = [{id: "one", text: "first"}, {id: "two", text: "second"}];
-  const server = createServer(promptQueue("test", async (_origin, id) => {
+  const server = createServer(promptQueue("test", async (_origin, id, decision) => {
     if (id) {
       assert.equal(id, queue[0].id);
+      decisions.push(decision!);
       queue.shift();
     }
     return { first: queue[0], count: queue.length };
@@ -38,10 +40,12 @@ test("prompts require separate local approval in FIFO order, including after fai
   assert.equal((await request("approve")).status, 409);
   assert.equal((await request("approve", "", first.id)).status, 502);
   assert.deepEqual(sent, []);
+  assert.deepEqual(decisions, []);
   fail = false;
   const next = await request("approve", "replacement", first.id);
   assert.equal(next.first.text, "second");
   assert.equal((await request("approve", "", first.id)).status, 409);
   assert.equal((await request("reject", "", next.first.id)).count, 0);
   assert.deepEqual(sent, ["first"]);
+  assert.deepEqual(decisions, ["approved", "rejected"]);
 });

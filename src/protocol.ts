@@ -126,3 +126,4 @@ export function heading(from: Point, to: Point) {
 
 export type Draft = { id: string; text: string };
 export type Snapshot = { first?: Draft; count: number };
+export type Decision = "approved" | "rejected";

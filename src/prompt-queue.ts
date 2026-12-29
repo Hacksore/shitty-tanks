@@ -2,10 +2,10 @@ import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import type { Plugin } from "vite";
-import type { Snapshot } from "./protocol.ts";
+import type { Decision, Snapshot } from "./protocol.ts";
 
 const execute = promisify(execFile);
-type Inbox = (origin: string, remove?: string) => Promise<Snapshot>;
+type Inbox = (origin: string, id?: string, decision?: Decision) => Promise<Snapshot>;
 
 export function promptQueue(thread: string, inbox: Inbox, send = async (text: string) => {
   await execute("codex", ["queue", "--thread", thread, "--message=" + text, "--resume"],
@@ -49,7 +49,7 @@ export function promptQueue(thread: string, inbox: Inbox, send = async (text: st
         await send(first.text);
         delivered = id;
       }
-      const next = await inbox(origin, first.id);
+      const next = await inbox(origin, first.id, delivered === first.id ? "approved" : "rejected");
       delivered = undefined;
       finish(200, next);
     } catch {
@@ -67,11 +67,11 @@ export function localPrompts(thread: string, key: string, production: boolean): 
     enforce: "pre",
     configureServer(server) {
 
-      server.middlewares.use("/__local-prompts", promptQueue(key ? thread : "", async (origin, id) => {
+      server.middlewares.use("/__local-prompts", promptQueue(key ? thread : "", async (origin, id, decision) => {
         const response = await fetch((production ? "https://pi.gg" : origin) + "/prompts", {
           method: "POST", redirect: "error", signal: AbortSignal.timeout(5000),
           headers: { "Content-Type": "application/json", Authorization: "Bearer " + key },
-          body: JSON.stringify({ action: id ? "remove" : "list", id }),
+          body: JSON.stringify({ action: id ? "remove" : "list", id, decision }),
         });
         if (!response.ok) throw new Error("Inbox unavailable");
         return response.json();
