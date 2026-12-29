@@ -1,5 +1,5 @@
 import type { Effect } from "./sound";
-import { leaderboard, avatar, renderPacks, renderMissiles, explode, paintHotbar, get, log, scoreboard, write } from "./arena";
+import { leaderboard, avatar, renderPacks, renderMissiles, renderMap, impactEffect, paintHotbar, get, log, scoreboard, write } from "./arena";
 import { canFire, type Dodge, heading, type Point, capacity, teamSize, roomPattern, tick, type Match, type Player, keys, teams, type Update } from "../protocol";
 
 // Audio is optional. Start networking even if the sound module fails to load.
@@ -41,12 +41,32 @@ for (const choice of choices) {
   };
 }
 
+const nameForm = document.querySelector<HTMLFormElement>("#rename")!;
+const username = document.querySelector<HTMLInputElement>("#username")!;
+nameForm.addEventListener("toggle", () => {
+  if (nameForm.matches(":popover-open")) {
+    release();
+    username.value = local?.player.name ?? "";
+    username.select();
+  } else if (document.activeElement === get("identity")) {
+    get("identity").blur();
+  }
+});
+nameForm.addEventListener("keydown", e => e.stopPropagation());
+nameForm.addEventListener("keyup", e => e.stopPropagation());
+nameForm.onsubmit = event => {
+  event.preventDefault();
+  if (socket?.readyState !== WebSocket.OPEN) return;
+  socket.send("name:" + username.value);
+  nameForm.hidePopover();
+};
+
 const scores = get("scores");
 const toggleScores = get("toggleScores");
 let showScores: boolean | undefined;
 function positionScores() {
   const fits = get("field").getBoundingClientRect().left > 238;
-  scores.hidden = !(showScores ?? (fits || match?.phase === "over"));
+  scores.hidden = !(showScores ?? (fits && match?.phase !== "over"));
   toggleScores.setAttribute("aria-expanded", String(!scores.hidden));
 }
 toggleScores.onclick = () => {
@@ -102,7 +122,7 @@ function reset() {
   players.clear();
   renderMissiles([]);
   renderPacks([]);
-  mouseFire = spaceFire = false;
+  mouseFire = spaceFire = xFire = false;
   local = undefined;
   held = 0;
   movementKeys.clear();
@@ -112,6 +132,10 @@ function reset() {
 }
 
 function updateRoom(update: Update) {
+  if (update.type === "nameError") {
+    flash(update.reason);
+    return;
+  }
   if (update.type === "denied") {
     role = local?.player.spectating ? "spectate" : null;
     flash(update.reason);
@@ -141,8 +165,9 @@ function updateRoom(update: Update) {
         else if (volt === ember || local?.player.spectating) play("draw", .8, .22);
         else play(local?.player.team === (volt > ember ? 0 : 1) ? "win" : "loss", .85, .22);
       }
+      if (newRound || match.map !== update.match.map) renderMap(update.match.map);
       match = update.match;
-      if (newRound) showScores = undefined;
+      if (newRound || match.phase === "over") showScores = undefined;
       if (newRound && match.phase === "live") flash(`${teamSize}v${teamSize} · Last team standing`);
       const ids = new Set(update.players.map(p => p.id));
       for (const [id, view] of players) {
@@ -159,6 +184,13 @@ function updateRoom(update: Update) {
         view = avatar(p, self);
         players.set(p.id, view);
         if (!p.bot && (self || update.type !== "welcome")) log(p.name + " joined");
+      }
+      if (p.name !== view.player.name) {
+        rosterChanged = true;
+        if (self) {
+          try { localStorage.setItem("tank-name", p.name); } catch { /* Session only. */ }
+          flash("Playing as " + p.name);
+        }
       }
       if (!!view.player.spectating !== !!p.spectating || view.player.team !== p.team) {
         log(`${p.name} ${p.spectating ? "is spectating" : "joined " + teams[p.team]}`, p.spectating ? undefined : p.team);
@@ -196,13 +228,18 @@ function updateRoom(update: Update) {
       view.move(p, relocated, update.now);
     }
     if (update.type === "welcome") {
+      try {
+        const saved = localStorage.getItem("tank-name");
+        if (saved && saved !== local?.player.name) socket?.send("name:" + saved);
+      } catch { /* Session only. */ }
       retry = 500;
       badge.classList.add("live");
       root.classList.add("connected");
     }
     if (update.type === "match") {
-      for (const { actor, target, hit, name, team, hp, blocked } of update.plays ?? []) {
-        explode(hit, team, hp === 0);
+      for (const event of update.plays ?? []) {
+        const { actor, target, name, team, hp, blocked } = event;
+        impactEffect(event, target ? players.get(target)?.player : undefined, !!target && target === local?.player.id);
         if (!target) continue;
         const self = target === local?.player.id;
         if (blocked) {
@@ -211,7 +248,7 @@ function updateRoom(update: Update) {
           else if (actor === local?.player.id) flash("Enemy shield broken");
           continue;
         }
-        play(self && !hp ? "down" : "hit", self || actor === local?.player.id ? 1 : .35);
+        play(!hp ? "down" : "hit", self || actor === local?.player.id ? 1 : .35);
         if (!hp) log(`${name} eliminated ${players.get(target)!.player.name}`, team);
         if (actor === local?.player.id) flash(hp ? `Hit · ${hp} HP left` : "Tank destroyed!");
         else if (self) flash(hp ? `Hit by ${name} · ${hp} HP` : `Eliminated by ${name}`);
@@ -252,13 +289,13 @@ function sendKeys(boost = false, dodge?: Dodge) {
 }
 
 let pointer: Point | undefined;
-let mouseFire = false, spaceFire = false;
+let mouseFire = false, spaceFire = false, xFire = false;
 function aim() {
   const p = local?.player;
   if (!p || p.dead || p.spectating || match.phase !== "live") return;
   const angle = pointer ? heading(p, pointer) : p.heading ?? (p.team ? Math.PI : 0);
-  local!.aim(angle);
-  if ((mouseFire || spaceFire) && socket?.readyState === WebSocket.OPEN && canFire(p, time())) {
+  local!.aim(angle, match.map);
+  if ((mouseFire || spaceFire || xFire) && socket?.readyState === WebSocket.OPEN && canFire(p, time())) {
     socket.send("fire:" + angle);
   }
 }
@@ -268,7 +305,7 @@ function point(event: PointerEvent) {
 }
 window.addEventListener("pointermove", event => {
   point(event);
-  if (local && !local.player.dead) local.aim(heading(local.player, pointer!));
+  if (local && !local.player.dead) local.aim(heading(local.player, pointer!), match.map);
 });
 get("field").addEventListener("pointerdown", event => {
   if (event.button !== 0) return;
@@ -292,9 +329,10 @@ function steer(event: KeyboardEvent) {
     if (down && !event.repeat) sendKeys(false, event.code === "KeyQ" ? "q" : "e");
     return;
   }
-  if (event.code === "Space") {
+  if (event.code === "Space" || event.code === "KeyX") {
     event.preventDefault();
-    spaceFire = down;
+    if (event.code === "KeyX") xFire = down;
+    else spaceFire = down;
     if (down && !event.repeat) aim();
     return;
   }
@@ -306,7 +344,9 @@ function steer(event: KeyboardEvent) {
     }
     return;
   }
-  if (event.repeat || !Object.hasOwn(keys, event.code)) return;
+  if (!Object.hasOwn(keys, event.code)) return;
+  event.preventDefault();
+  if (event.repeat) return;
   const code = event.code as keyof typeof keys;
   if (down) movementKeys.add(code);
   else movementKeys.delete(code);
@@ -319,7 +359,7 @@ function steer(event: KeyboardEvent) {
 }
 
 function release() {
-  mouseFire = spaceFire = false;
+  mouseFire = spaceFire = xFire = false;
   held = 0;
   movementKeys.clear();
   boostKeys.clear();

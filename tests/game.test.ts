@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { PowerUps, advance, collect, reload, fire, simulate, start } from "../src/worker/game.ts";
-import { ammoAt, reloadTime, walls, burstTime, rechargeTime, pickups, pickupTime, keys, arenaHeight, arenaWidth, speed, tick, cooldown, roundTime, type Player, type Team } from "../src/protocol.ts";
+import { maps, guideLength, ammoAt, reloadTime, walls, burstTime, rechargeTime, pickups, pickupTime, keys, arenaHeight, arenaWidth, speed, tick, cooldown, roundTime, type Player, type Team } from "../src/protocol.ts";
 
 function player(id: string, team: Team, x = .5): Player {
   return { id, name: id, team, x, y: .5, ammo: 3, hp: 3 };
@@ -68,10 +68,11 @@ test("a committed burst cannot turn, stop early or dodge", () => {
   assert.ok(a.y < .5);
 });
 
-test("sidesteps follow facing, respect walls and cooldown, and prevent both hits", () => {
+test("jumps follow movement or last heading, respect cooldown and prevent hits", () => {
   const a = player("a", 0), b = player("b", 1);
   const roster = [a, b];
   const match = start(roster, 0);
+  a.heading = -Math.PI / 2;
   a.y = 20 / arenaHeight;
   assert.equal(advance(a, 0, 0, false, "q"), false);
   a.y = .5;
@@ -83,11 +84,11 @@ test("sidesteps follow facing, respect walls and cooldown, and prevent both hits
   simulate(match, roster, new Map(), [fire(b, 2, 150)!], 150);
   assert.equal(a.hp, 3);
   const y = a.y;
-  assert.ok(advance(a, 0, 2500, false, "e"));
+  assert.ok(advance(a, keys.ArrowDown, 2500, false, "e"));
   assert.ok(a.y > y);
 });
 
-test("lane walls stop a burst, block a full sidestep and allow sliding", () => {
+test("lane walls stop a burst, block a full jump and allow sliding", () => {
   const p = player("1", 0, 448 / arenaWidth);
   p.y = 250 / arenaHeight;
   advance(p, keys.KeyS, 0, true);
@@ -100,6 +101,7 @@ test("lane walls stop a burst, block a full sidestep and allow sliding", () => {
   assert.equal(p.y * arenaHeight, 264);
 
   const q = player("2", 0, x);
+  q.heading = Math.PI / 2;
   q.y = 250 / arenaHeight;
   advance(q, 0, 0, false, "e");
   assert.equal(q.y * arenaHeight, 264);
@@ -116,6 +118,8 @@ test("three separate hits eliminate a tank, ignoring allies and enforcing reload
     const shots = [fire(a, i, now)!];
     assert.equal(fire(a, 4, now + cooldown - 1), undefined);
     const plays = simulate(match, roster, new Map(), shots, now);
+    if (shots.length) plays.push(...simulate(match, roster, new Map(), shots, now + tick));
+    assert.ok(Math.abs((b.x - .54) * arenaWidth - Math.min(i + 1, 2) * 14) < 1e-6);
     assert.equal(plays[0].target, b.id);
     assert.equal(shots.length, 0);
     assert.equal(ally.hp, 3);
@@ -124,6 +128,9 @@ test("three separate hits eliminate a tank, ignoring allies and enforcing reload
     assert.equal(match.phase, i === 2 ? "over" : "live");
   }
   assert.deepEqual(match.alive, [2, 0]);
+  assert.equal(match.results?.[0].id, a.id);
+  assert.equal(match.results?.[0].damage, 3);
+  assert.equal(match.results?.[0].hits, 3);
   assert.equal(fire(b, 5, 5000), undefined);
   assert.deepEqual(start(roster, 6000).frags, {});
   assert.equal(a.ammo, 3);
@@ -199,6 +206,8 @@ test("shields block exactly one missile, never stack and reset on rematch", () =
   const hits = simulate(match, roster, new Map(), shots, 100);
   assert.equal(shots.length, 0);
   assert.equal(hits[0].blocked, true);
+  assert.equal(match.stats[enemy.id].hits, 2);
+  assert.equal(match.stats[enemy.id].damage, 1);
   assert.equal(hits[0].hp, 3);
   assert.ok(!hits[1].blocked);
   assert.equal(tank.hp, 2);
@@ -235,4 +244,47 @@ test("manual reload locks firing and refills the entire magazine", () => {
   assert.equal(fire(p, 2, reloadTime), undefined);
   assert.equal(ammoAt(p, reloadTime + 100), 3);
   assert.equal(reload(p, reloadTime + 100), false);
+});
+
+test("Q and E both jump in the held arrow direction, including diagonals", () => {
+  assert.deepEqual([keys.ArrowLeft, keys.ArrowDown, keys.ArrowUp, keys.ArrowRight],
+    [keys.KeyA, keys.KeyS, keys.KeyW, keys.KeyD]);
+  for (const key of ["q", "e"] as const) {
+    const p = player("1", 0);
+    advance(p, keys.ArrowLeft | keys.ArrowUp, 0, false, key);
+    assert.ok(p.x < .5 && p.y < .5);
+    assert.ok(Math.abs(Math.hypot((p.x - .5) * arenaWidth, (p.y - .5) * arenaHeight) - 104) < 1e-6);
+  }
+});
+
+test("the aim guide and missiles stop at the same cover on every map", () => {
+  for (const [index, map] of maps.entries()) {
+    const wall = map.walls[0];
+    const shooter = player("a", 0, (wall.x - 28) / arenaWidth);
+    shooter.y = (wall.y + wall.height / 2) / arenaHeight;
+    const match = start([shooter, player("b", 1, .9)], 0, index);
+    assert.ok(Math.abs(guideLength(shooter, 0, index) - 24) < 1e-6, map.name);
+    const shots = [fire(shooter, 1, 0)!];
+    const [play] = simulate(match, [shooter], new Map(), shots, 0);
+    assert.ok(Math.abs(play.hit.x * arenaWidth - wall.x + 4) < 1e-6);
+    assert.equal(shots.length, 0);
+    advance(shooter, keys.KeyD, 100, false, "q", index);
+    assert.equal(shooter.x * arenaWidth, wall.x - 20);
+    for (const bolt of pickups) {
+      assert.ok(!map.tankWalls.some(w => bolt.x > w.left && bolt.x < w.right &&
+        bolt.y > w.top && bolt.y < w.bottom), map.name);
+    }
+  }
+});
+
+test("knockback stops at walls and a shield absorbs the entire impulse", () => {
+  const a = player("a", 0, 280 / arenaWidth), b = player("b", 1, 328 / arenaWidth);
+  a.y = b.y = 300 / arenaHeight;
+  const match = start([a, b], 0);
+  b.shield = true;
+  simulate(match, [a,b], new Map(), [fire(a, 1, 0)!], 0);
+  assert.equal(b.x * arenaWidth, 328);
+  simulate(match, [a,b], new Map(), [fire(a, 2, cooldown)!], cooldown);
+  assert.equal(b.x * arenaWidth, 332);
+  assert.equal(b.hp, 2);
 });

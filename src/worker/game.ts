@@ -1,13 +1,12 @@
-import { ammoAt, canFire, magazineSize, reloadTime, walls, maxHp, tankRadius, type Missile, type Pack, dodging, dodgeCooldown, dodgeTime, type Dodge, boosting, burstTime, rechargeTime, pickups, pickupTime, arenaWidth, arenaHeight, heading, keys, speed, tick, cooldown, roundTime, type Point, type Match, type Player, type Play, type Team } from "../protocol.ts";
+import { ammoAt, canFire, magazineSize, reloadTime, maps, obstruction, maxHp, tankRadius, type Missile, type Pack, dodging, dodgeCooldown, dodgeTime, type Dodge, boosting, burstTime, rechargeTime, pickups, pickupTime, arenaWidth, arenaHeight, heading, keys, speed, tick, cooldown, roundTime, type Point, type Match, type Player, type Play, type Team } from "../protocol.ts";
 
-export function advance(p: Player, held: number, now = Date.now(), boost = false, dodge?: Dodge) {
+export function advance(p: Player, held: number, now = Date.now(), boost = false, dodge?: Dodge, map = 0) {
   if (p.dead || p.spectating) return false;
   const dx = Number(!!(held & keys.KeyD)) - Number(!!(held & keys.KeyA));
   const dy = Number(!!(held & keys.KeyS)) - Number(!!(held & keys.KeyW));
   if (dodge && !boosting(p, now) && (p.dodgeReady ?? 0) <= now) {
     const facing = dx || dy ? Math.atan2(dy, dx) : p.heading ?? (p.team ? Math.PI : 0);
-    const side = dodge === "q" ? -1 : 1;
-    const { x, y } = travel(p, -side * Math.sin(facing) * 104, side * Math.cos(facing) * 104);
+    const { x, y } = travel(p, Math.cos(facing) * 104, Math.sin(facing) * 104, map);
     if (Math.hypot((x - p.x) * arenaWidth, (y - p.y) * arenaHeight) >= 1) {
       p.x = x;
       p.y = y;
@@ -17,51 +16,34 @@ export function advance(p: Player, held: number, now = Date.now(), boost = false
       return true;
     }
   }
-  return move(p, dx, dy, now, boost);
+  return move(p, dx, dy, now, boost, map);
 }
 
 function clamp(n: number, size: number) {
   return Math.min(1 - tankRadius / size, Math.max(tankRadius / size, n));
 }
 
-const expanded = (padding: number) => walls.map(w => ({
-  left: (w.x - padding) / arenaWidth, right: (w.x + w.width + padding) / arenaWidth,
-  top: (w.y - padding) / arenaHeight, bottom: (w.y + w.height + padding) / arenaHeight,
-}));
-
-const tankWalls = expanded(tankRadius);
-const missileWalls = expanded(4);
-
-function obstruction(p: Point, dx: number, dy: number, bounds = tankWalls) {
-  let nearest;
-  for (const wall of bounds) {
-    const { left, right, top, bottom } = wall;
-    if (!dx && (p.x <= left || p.x >= right)) continue;
-    if (!dy && (p.y <= top || p.y >= bottom)) continue;
-    const tx = dx ? ((dx > 0 ? left : right) - p.x) / dx : -Infinity;
-    const ty = dy ? ((dy > 0 ? top : bottom) - p.y) / dy : -Infinity;
-    const exitX = dx ? ((dx > 0 ? right : left) - p.x) / dx : Infinity;
-    const exitY = dy ? ((dy > 0 ? bottom : top) - p.y) / dy : Infinity;
-    const at = Math.max(tx, ty);
-    if (at >= 0 && at < Math.min(1, exitX, exitY) && (!nearest || at < nearest.at)) {
-      nearest = { wall, at, vertical: tx > ty };
-    }
-  }
-  return nearest;
-}
-
-function travel(p: Point, dx: number, dy: number) {
+function travel(p: Point, dx: number, dy: number, map: number) {
   dx /= arenaWidth;
   dy /= arenaHeight;
   let x = clamp(p.x + dx, arenaWidth), y = clamp(p.y + dy, arenaHeight);
-  const hit = obstruction(p, dx, dy);
-  // Even the longest sidestep is shorter than the gap between dividers.
-  if (hit?.vertical) x = dx > 0 ? hit.wall.left : hit.wall.right;
-  else if (hit) y = dy > 0 ? hit.wall.top : hit.wall.bottom;
+  const hit = obstruction(p, dx, dy, maps[map].tankWalls);
+  // Sweep the remaining slide too, in case it crosses a second obstacle.
+  if (hit?.vertical) {
+    x = dx > 0 ? hit.wall.left : hit.wall.right;
+    const start = p.y + dy * hit.at;
+    const second = obstruction({ x, y: start }, 0, y - start, maps[map].tankWalls);
+    if (second) y = dy > 0 ? second.wall.top : second.wall.bottom;
+  } else if (hit) {
+    y = dy > 0 ? hit.wall.top : hit.wall.bottom;
+    const start = p.x + dx * hit.at;
+    const second = obstruction({ x: start, y }, x - start, 0, maps[map].tankWalls);
+    if (second) x = dx > 0 ? second.wall.left : second.wall.right;
+  }
   return { x, y };
 }
 
-function move(p: Player, dx: number, dy: number, now: number, boost: boolean) {
+function move(p: Player, dx: number, dy: number, now: number, boost: boolean, map: number) {
   // A charge commits to its direction, giving opponents a chance to sidestep.
   if (boosting(p, now) && p.heading !== undefined) {
     dx = Math.cos(p.heading);
@@ -73,7 +55,7 @@ function move(p: Player, dx: number, dy: number, now: number, boost: boolean) {
   // Preserve the old average bot speed without randomly dropping movement ticks.
   const pace = p.bot ? speed * .73 : speed;
   const step = pace * multiplier * tick / 1000 / Math.hypot(dx, dy);
-  const { x, y } = travel(p, dx * step, dy * step);
+  const { x, y } = travel(p, dx * step, dy * step, map);
   if (x === p.x && y === p.y) return false;
   if (activate) {
     p.burstUntil = now + burstTime;
@@ -104,7 +86,7 @@ export class PowerUps {
 
   get waiting() { return this.due.length > 0; }
 
-  spawn(players: Player[], now: number) {
+  spawn(players: Player[], now: number, map = 0) {
     const before = this.active.length;
     const occupied = [...pickups, ...players.filter(p => !p.dead && !p.spectating), ...this.active];
     for (let attempt = 0; attempt < 40; attempt++) {
@@ -112,7 +94,7 @@ export class PowerUps {
       if (index < 0) break;
       const x = 64 + Math.random() * (arenaWidth - 128);
       const y = 64 + Math.random() * (arenaHeight - 128);
-      if (walls.some(w => x >= w.x - 48 && x <= w.x + w.width + 48 &&
+      if (maps[map].walls.some(w => x >= w.x - 48 && x <= w.x + w.width + 48 &&
           y >= w.y - 48 && y <= w.y + w.height + 48)) continue;
       if (occupied.some(p => Math.hypot(x - p.x * arenaWidth, y - p.y * arenaHeight) < 96)) continue;
       const pack = { kind: this.due[index].kind, x: x / arenaWidth, y: y / arenaHeight };
@@ -151,7 +133,7 @@ export function smallerTeam(players: Player[]): Team {
   return players.filter(p => p.team === 0).length > players.length / 2 ? 1 : 0;
 }
 
-export function start(players: Player[], now: number): Match {
+export function start(players: Player[], now: number, map = 0): Match {
   const alive: [number, number] = [0, 0];
   for (const p of players) {
     if (p.spectating) continue;
@@ -168,10 +150,10 @@ export function start(players: Player[], now: number): Match {
     p.hp = maxHp;
     p.aim = p.heading;
   }
-  return { frags: {}, phase: "live", ends: now + roundTime, alive };
+  return { map, frags: {}, stats: {}, phase: "live", ends: now + roundTime, alive };
 }
 
-export function advanceBot(bot: Player, roster: Player[], now: number) {
+export function advanceBot(bot: Player, roster: Player[], now: number, map = 0) {
   if (bot.dead || bot.spectating) return false;
   let dx = 0, dy = 0, distance = Infinity;
   for (const rival of roster) {
@@ -185,7 +167,7 @@ export function advanceBot(bot: Player, roster: Player[], now: number) {
   }
   if (!Number.isFinite(distance)) return false;
   bot.aim = Math.atan2(dy, dx);
-  const block = obstruction(bot, dx / arenaWidth, dy / arenaHeight);
+  const block = obstruction(bot, dx / arenaWidth, dy / arenaHeight, maps[map].tankWalls);
   const retreat = !block && distance < 135;
   if (block && !retreat) {
     // Follow the obstructing face toward the shorter detour.
@@ -201,14 +183,22 @@ export function advanceBot(bot: Player, roster: Player[], now: number) {
   const facing = bot.heading ?? turn;
   const delta = Math.atan2(Math.sin(turn - facing), Math.cos(turn - facing));
   let angle = facing + Math.max(-.65, Math.min(.65, delta));
-  if (!block && !retreat && obstruction(bot, 48 * Math.cos(angle) / arenaWidth, 48 * Math.sin(angle) / arenaHeight)) {
+  if (!block && !retreat && obstruction(bot, 48 * Math.cos(angle) / arenaWidth, 48 * Math.sin(angle) / arenaHeight, maps[map].tankWalls)) {
     angle = Math.atan2(dy, dx);
   }
-  return move(bot, Math.cos(angle), Math.sin(angle), now, false);
+  return move(bot, Math.cos(angle), Math.sin(angle), now, false, map);
+}
+
+export function statsFor(match: Match, id: string) {
+  return match.stats[id] ??= { shots: 0, hits: 0, damage: 0 };
 }
 
 export function finish(match: Match, players: Player[], now: number) {
   match.phase = "over";
+  // Freeze the final lineup before seats can change during intermission.
+  match.results = players.filter(p => !p.spectating).map(({ id, name, team, bot }) => ({
+    id, name, team, bot, frags: match.frags[id] ?? 0, ...statsFor(match, id),
+  })).sort((a, b) => b.frags - a.frags || b.damage - a.damage || a.name.localeCompare(b.name));
   match.ends = now + 6000;
   for (const p of players) {
     delete p.refillAt;
@@ -250,11 +240,12 @@ function contact(m: Missile, dx: number, dy: number, p: Player, from: Point) {
 export function simulate(match: Match, players: Player[], previous: Map<Player, Point>, missiles: Missile[], now: number) {
   const plays: Play[] = [];
   if (match.phase !== "live" || now >= match.ends) return plays;
+  const pushes = new Map<Player, Point>();
   let kept = 0;
   for (const m of missiles) {
     const dx = Math.cos(m.angle) * 600 * tick / 1000 / arenaWidth;
     const dy = Math.sin(m.angle) * 600 * tick / 1000 / arenaHeight;
-    let at = obstruction(m, dx, dy, missileWalls)?.at ?? Infinity;
+    let at = obstruction(m, dx, dy, maps[match.map].missileWalls)?.at ?? Infinity;
     let target: Player | undefined;
     for (const p of players) {
       if (p.team === m.team || p.dead || p.spectating || dodging(p, now)) continue;
@@ -271,14 +262,29 @@ export function simulate(match: Match, players: Player[], previous: Map<Player, 
       continue;
     }
     const blocked = target?.shield;
+    if (target && target.id !== m.actor) {
+      const stats = statsFor(match, m.actor);
+      stats.hits++;
+      if (!blocked) stats.damage++;
+    }
     if (target && blocked) delete target.shield;
     else if (target && --target.hp === 0) {
       target.dead = true;
       match.alive[target.team]--;
       if (m.actor !== target.id) match.frags[m.actor] = (match.frags[m.actor] ?? 0) + 1;
     }
-    plays.push({ actor: m.actor, name: m.name, team: m.team, target: target?.id,
+    if (target && !target.dead && !blocked) {
+      const push = pushes.get(target) ?? { x: 0, y: 0 };
+      push.x += Math.cos(m.angle) * 14;
+      push.y += Math.sin(m.angle) * 14;
+      pushes.set(target, push);
+    }
+    plays.push({ angle: m.angle, actor: m.actor, name: m.name, team: m.team, target: target?.id,
       blocked, hp: target?.hp, hit: { x: m.x, y: m.y } });
+  }
+  // Resolve the whole volley against the same movement paths before applying recoil.
+  for (const [tank, push] of pushes) {
+    if (!tank.dead) Object.assign(tank, travel(tank, push.x, push.y, match.map));
   }
   missiles.length = kept;
   if (match.alive.includes(0)) {

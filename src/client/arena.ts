@@ -1,4 +1,4 @@
-import { ammoAt, magazineSize, reloadTime, arenaWidth, arenaHeight, walls, dodgeCooldown, dodgeTime, burstTime, cooldown, type Missile, type Pack, dodging, boosting, pickups, rechargeTime, teams, type Match, type Player, type Point, type Team } from "../protocol";
+import { ammoAt, magazineSize, reloadTime, arenaWidth, arenaHeight, maps, guideLength, type Play, dodgeCooldown, dodgeTime, burstTime, cooldown, type Missile, type Pack, dodging, boosting, pickups, rechargeTime, teams, type Match, type Player, type Team } from "../protocol";
 import { createTank } from "./cursor";
 
 export const get = (id: string) => document.getElementById(id)!;
@@ -21,13 +21,19 @@ function layer(name: string) {
   return node;
 }
 
-for (const { x, y, width, height } of walls) {
-  const wall = layer("wall game");
-  wall.style.left = x / arenaWidth * 100 + "%";
-  wall.style.top = y / arenaHeight * 100 + "%";
-  wall.style.width = width / arenaWidth * 100 + "%";
-  wall.style.height = height / arenaHeight * 100 + "%";
-  wall.setAttribute("aria-hidden", "true");
+export function renderMap(index: number) {
+  const { name, theme, walls } = maps[index];
+  document.body.dataset.theme = theme;
+  write(get("mapName"), name);
+  get("field").querySelectorAll(".wall, .burst").forEach(node => node.remove());
+  for (const { x, y, width, height } of walls) {
+    const wall = layer("wall game");
+    wall.style.left = x / arenaWidth * 100 + "%";
+    wall.style.top = y / arenaHeight * 100 + "%";
+    wall.style.width = width / arenaWidth * 100 + "%";
+    wall.style.height = height / arenaHeight * 100 + "%";
+    wall.setAttribute("aria-hidden", "true");
+  }
 }
 
 const packs: HTMLElement[] = [];
@@ -104,21 +110,30 @@ export function renderMissiles(missiles: Missile[]) {
   }
 }
 
-export function explode(p: Point, team: Team, lethal: boolean) {
-  const burst = layer("burst");
-  if (!lethal) burst.style.scale = ".32";
-  burst.dataset.team = String(team);
-  burst.style.left = p.x * 100 + "%";
-  burst.style.top = p.y * 100 + "%";
-  if (!matchMedia("(prefers-reduced-motion: reduce)").matches) {
-    for (let i = 0; i < 22; i++) {
+export function impactEffect(play: Play, victim?: Player, self = false) {
+  const lethal = play.hp === 0;
+  const center = lethal && victim ? victim : play.hit;
+  const burst = layer("burst " + (lethal ? "wreck" : play.blocked ? "deflect" : victim ? "strike" : "ricochet"));
+  burst.dataset.team = String(victim?.team ?? play.team);
+  burst.style.left = center.x * 100 + "%";
+  burst.style.top = center.y * 100 + "%";
+  const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  if (!reduced) {
+    if (lethal && self) {
+      get("field").animate(["0 0", "-10px 5px", "8px -7px", "-6px -3px", "5px 4px",
+        "-3px 2px", "2px -1px", "0 0"].map(translate => ({ translate })), { duration: 340 });
+    }
+    const count = lethal ? 30 : 11;
+    for (let i = 0; i < count; i++) {
       const spark = document.createElement("i");
-      spark.style.setProperty("--angle", (i * 360 / 22) + "deg");
-      spark.style.setProperty("--range", 48 + Math.random() * 94 + "px");
+      const angle = lethal ? i * 2 * Math.PI / count : play.angle + Math.PI + (Math.random() - .5) * 2.8;
+      spark.style.setProperty("--angle", angle + "rad");
+      spark.style.setProperty("--range", (lethal ? 3 + Math.random() * 8 : 1 + Math.random() * 3) + "cqw");
+      spark.style.animationDuration = (lethal ? 450 + Math.random() * 400 : 160 + Math.random() * 160) + "ms";
       burst.append(spark);
     }
   }
-  window.setTimeout(() => burst.remove(), 800);
+  window.setTimeout(() => burst.remove(), lethal ? 1150 : 400);
 }
 
 export function avatar(player: Player, local = false) {
@@ -129,14 +144,26 @@ export function avatar(player: Player, local = false) {
   timer.className = "reloadTimer";
   timer.hidden = true;
   tag.append(health, timer);
+  const guide = local ? document.createElement("div") : undefined;
+  if (guide) {
+    guide.className = "aimGuide";
+    tag.prepend(guide);
+  }
   const cursor = createTank(local, tag);
   if (local) tag.classList.add("self");
   let lastTeam: Team | undefined;
   return {
-    player, aim: cursor.aim,
+    player,
+    aim(angle: number, map: number) {
+      cursor.aim(angle);
+      if (!guide) return;
+      guide.style.transform = `rotate(${angle}rad)`;
+      guide.style.width = guideLength(this.player, angle, map) / arenaWidth * 100 + "cqw";
+    },
     move: cursor.move,
     paint(now: number, live: boolean) {
       const p = this.player;
+      if (guide) guide.hidden = !live;
       if (p.spectating) return;
       if (p.team !== lastTeam) {
         lastTeam = p.team;
@@ -153,7 +180,7 @@ export function avatar(player: Player, local = false) {
         timer.style.setProperty("--progress", String(Math.max(0, 1 - remaining / reloadTime)));
       }
       health.style.setProperty("--hp", String(p.hp));
-      const label = local ? "YOU" : p.name + (p.bot ? " · BOT" : "");
+      const label = p.name + (p.bot ? " · BOT" : "");
       if (tag.dataset.label !== label) tag.dataset.label = label;
     },
     remove() {
@@ -172,18 +199,34 @@ export function scoreboard(match: Match, me: Player, now: number) {
   write(get("mode"), over ? "Rematch" : "Alive");
   write(get("volt"), String(alive[0]));
   write(get("ember"), String(alive[1]));
-  write(get("identity"), me.spectating ? "Spectating" : teams[me.team] + " / " + me.name);
+  write(get("identity"), (me.spectating ? "Watching" : teams[me.team]) + " / " + me.name);
   const team = me.spectating ? "watch" : String(me.team);
   if (get("identity").dataset.team !== team) get("identity").dataset.team = team;
-  write(get("banner"), over ? winner + " · New round in " + secs : "");
+  write(get("winner"), winner);
+  write(get("rematch"), "Next round in " + secs + "s");
   write(get("hint"), over ? "Round complete" : me.spectating ? "Spectating" :
-    me.dead ? "Eliminated · Watching" : dodging(me, now) ? "Dodging" : `${me.hp} / 3 HP${me.shield ? " · Shield active" : ""}`);
+    me.dead ? "Eliminated · Watching" : dodging(me, now) ? "Jumping" : `${me.hp} / 3 HP${me.shield ? " · Shield active" : ""}`);
   write(get("rules"), me.spectating ? "Choose a team to replace a bot" :
-    me.dead ? "Back next round" : "WASD / HJKL move · Mouse aim · Left click / Space fire");
+    me.dead ? "Back next round" : "WASD / Arrows move · Mouse aim · Click / Space / X fire");
 }
 
 
 export function leaderboard(match: Match, roster: Player[], me: Player) {
+  get("banner").hidden = !match.results;
+  if (match.results) {
+    const results = match.results.map(p => {
+      const row = document.createElement("tr");
+      row.dataset.team = String(p.team);
+      if (p.id === me.id) row.setAttribute("aria-current", "true");
+      const label = p.name + (p.bot ? " · BOT" : "");
+      const accuracy = p.shots ? Math.round(100 * p.hits / p.shots) + "%" : "—";
+      for (const value of [label, p.frags, p.damage, p.shots, p.hits, accuracy]) {
+        row.insertCell().textContent = String(value);
+      }
+      return row;
+    });
+    get("results").replaceChildren(...results);
+  }
   const score = (p: Player) => match.frags[p.id] ?? 0;
   const ranked = roster.filter(p => !p.spectating)
     .sort((a, b) => score(b) - score(a) || a.name.localeCompare(b.name));
@@ -197,7 +240,7 @@ export function leaderboard(match: Match, roster: Player[], me: Player) {
     const name = document.createElement("span");
     name.textContent = p.name;
     const badge = document.createElement("small");
-    badge.textContent = p.id === me.id ? "YOU" : p.bot ? "BOT" : "";
+    badge.textContent = p.bot ? "BOT" : "";
     const frags = document.createElement("b");
     frags.textContent = String(score(p));
     row.append(rank, name, badge, frags);

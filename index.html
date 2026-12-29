@@ -31,7 +31,34 @@
   section em { font-style: normal; }
   svg { overflow: visible; position: fixed; top: 0; left: 0; pointer-events: none;
     filter: drop-shadow(0 0 3px currentColor); z-index: 2; }
-  .local { z-index: 4; }
+  .local { z-index: 4; filter: drop-shadow(0 0 5px currentColor); }
+  :is(.local,.self,[aria-current])[data-team="0"] { color: #ed8aff; }
+  :is(.local,.self,[aria-current])[data-team="1"] { color: #ff903d; }
+  .aimGuide { position: absolute; left: 0; top: -1px; height: 2px; opacity: .36;
+    background: repeating-linear-gradient(90deg, #fff 0 7px, transparent 7px 14px);
+    transform-origin: left center; mask-image: linear-gradient(90deg,transparent 2.7cqw,black 3cqw); }
+  #mapName { position: absolute; top: 100%; left: 50%; transform: translateX(-50%); margin-top: 5px;
+    font-size: 10px; letter-spacing: 1.4px; text-transform: uppercase; color: var(--accent,#aebed1); }
+  [data-theme="ice"] { --accent: #99edff;
+    background: radial-gradient(ellipse at 25% 10%,#194658,transparent 59%),
+      radial-gradient(ellipse at 74% 92%,#243757,transparent 65%),#061322; }
+  [data-theme="ice"] .wall { border: 1px solid #b9faff; border-radius: 8px;
+    background: linear-gradient(120deg,#ffffff49 25%,transparent 25% 62%,#91edff4a 62%),
+      linear-gradient(45deg,#317697 38%,#548eb5 38% 65%,#79bbd6 65%);
+    box-shadow: inset 0 4px #d8faff96,inset 0 -6px #225879,0 0 14px #53c8ff38; }
+  [data-theme="sand"] { --accent: #ffd095;
+    background: radial-gradient(ellipse at 50% 35%,#4a3021,#2d1f1a 55%,#150f12); }
+  [data-theme="sand"] .wall { border: 2px solid #e3ad68; border-radius: 3px;
+    background: linear-gradient(45deg,transparent 46%,#daa268 47% 53%,transparent 54%),
+      linear-gradient(-45deg,#825033 46%,#daa268 47% 53%,#70432c 54%);
+    box-shadow: inset 0 0 0 5px #a97445,inset 0 0 0 7px #533422,0 6px #43281d,0 10px 8px #0006; }
+  [data-theme="neon"] { --accent: #eca8ff;
+    background: radial-gradient(ellipse at 50% 50%,#301c49,transparent 75%),#0e0a1b; }
+  [data-theme="neon"] .wall { border: 1px solid #ff9af8; border-radius: 7px;
+    background: repeating-linear-gradient(45deg,#331944 0 8px,#48205c 8px 14px);
+    box-shadow: inset 0 0 0 3px #23172d,inset 0 0 0 4px #b449df,0 0 12px #d258ff70; }
+  [data-theme="steel"] .wall::after { content: ""; position: absolute; inset: 20% 5%;
+    border-inline: 4px solid #92a5bd; opacity: .65; }
   .boost-echo { z-index: 0; filter: drop-shadow(0 0 2px currentColor) drop-shadow(0 0 5px currentColor); }
   header, aside, section, footer, #feed, #banner, #notice { position: fixed; }
   header { top: 19px; left: 24px; }
@@ -129,7 +156,33 @@
   #feed div { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   #feed div:not(:last-child) { opacity: .9; }
   #notice { bottom: 122px; color: white; font-weight: bold; text-shadow: 0 1px 5px black; }
-  #banner { top: 42%; font: italic 900 clamp(18px,4vw,54px) system-ui; z-index: 5; text-shadow: 0 3px 24px black; }
+  #identity { background: transparent; border: none; padding: 0; margin-left: 0; }
+  #identity::after { content: " ✎"; color: var(--dim); }
+  #rename { position: fixed; inset: 50% auto auto 50%; transform: translate(-50%, -50%);
+    margin: 0; pointer-events: auto; background: #101926; color: white; border: 1px solid #43536a; border-radius: 10px; }
+  #rename::backdrop { background: #05091088; }
+  #rename input { display: block; user-select: text; margin: 10px 0; padding: 8px; width: 210px;
+    font: inherit; color: white; background: #080e17; border: 1px solid #567393; border-radius: 5px; }
+  #rename button { display: inline-block; margin-right: 6px; }
+  #banner { top: 48%; transform: translate(-50%,-50%); z-index: 7; width: min(94vw, 580px);
+    background: #0c1421f7; border: 1px solid #43536a; box-sizing: border-box; border-radius: 12px;
+    box-shadow: 0 18px 70px #000a; padding: 14px; max-height: 72vh; overflow: auto; pointer-events: auto; }
+  #winner { font: 850 24px system-ui; }
+  #rematch { color: var(--dim); margin: 3px 0 12px; }
+  #banner table { width: 100%; border-collapse: collapse; text-align: right; font-variant-numeric: tabular-nums; }
+  #banner :is(td,th) { padding: 6px 5px; border-bottom: 1px solid #293346; }
+  #banner th { color: var(--dim); font-size: 10px; text-transform: uppercase; }
+  #banner :is(td,th):first-child { text-align: left; max-width: 32vw; text-overflow: ellipsis; overflow: hidden; }
+  #results tr[aria-current] { background: #ffffff12; font-weight: bold; }
+  @media (max-width: 560px) {
+    #banner { padding: 8px; font-size: 10px; }
+    #banner th { font-size: 8px; }
+    #banner :is(td,th) { padding: 6px 2px; }
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    .tag.dodging + svg { animation: jump 180ms ease-in-out; }
+    @keyframes jump { 50% { translate: 0 -1cqw; scale: 1.24; } }
+  }
   .tag { position: fixed; left: 0; top: 0; z-index: 1; }
   .tag::after { content: attr(data-label); position: absolute; left: 0;
     bottom: calc(var(--gap) + 7px); transform: translateX(clamp(calc(3px - var(--x)), -50%, calc(100cqw - var(--x) - 100% - 3px)));
@@ -143,19 +196,35 @@
   .tag.below .reloadTimer { bottom: auto; top: calc(var(--gap) + 31px); }
   .tag.self::after { border: 1px solid currentColor; }
   .tag.below::after { bottom: auto; top: calc(var(--gap) + 7px); }
-  .burst { position: fixed; z-index: 6; pointer-events: none; }
-  .burst::before, .burst::after { content: ""; position: absolute; inset: -25px;
-    border-radius: 50%; animation: blast .62s ease-out both; }
-  .burst::before { background: radial-gradient(white 12%, #ffeb86 30%, #ff7529 52%, transparent 72%);
-    filter: drop-shadow(0 0 12px #ff9033); animation-duration: .36s; }
-  .burst::after { border: 2px solid; box-shadow: 0 0 14px currentColor, inset 0 0 12px currentColor; }
-  .burst i { position: absolute; left: -10px; top: -2px; width: 20px; height: 4px; border-radius: 4px;
-    background: currentColor; box-shadow: 0 0 8px currentColor; animation: spark .6s ease-out both; }
-  .burst i:nth-child(3n) { background: white; height: 2px; animation-duration: .45s; }
-  .burst i:nth-child(even) { color: #ff9845; }
-  @keyframes blast { from { transform: scale(.2); } to { transform: scale(4); opacity: 0; } }
+  .burst { z-index: 6; pointer-events: none; --heat: #ffab48; --radius: 1.05cqw; }
+  .burst.wreck { --radius: 3.3cqw; --heat: #ff762b; }
+  .burst.ricochet { --heat: #efdbaf; --radius: .7cqw; }
+  .burst.deflect { --heat: #61faff; --radius: 1.5cqw; }
+  .burst::before, .burst::after { content: ""; position: absolute; inset: calc(-1 * var(--radius));
+    border-radius: 50%; animation: blast .3s ease-out both; }
+  .burst::before { background: radial-gradient(white 10%,#fff8de 24%,var(--heat) 46%,transparent 72%);
+    filter: drop-shadow(0 0 .7cqw var(--heat)); animation-duration: .18s; }
+  .burst::after { border: 2px solid var(--heat); box-shadow: 0 0 .65cqw var(--heat),inset 0 0 .5cqw var(--heat); }
+  .wreck::before { animation: fireball .83s ease-out both; background: radial-gradient(white 9%,#fff4af 22%,#ffae2b 38%,#ff5621 49%,transparent 70%); }
+  .wreck::after { animation-duration: .64s; border-width: 3px; }
+  .burst i { position: absolute; left: -.65cqw; top: -1px; width: 1.3cqw; height: 2px; border-radius: 4px;
+    color: var(--heat); background: currentColor; box-shadow: 0 0 .5cqw currentColor; animation: spark .3s ease-out both; }
+  .burst i:nth-child(3n) { color: white; }
+  .wreck i { height: .32cqw; width: 2cqw; }
+  .wreck i:nth-child(4n) { background: #291d22; border: 1px solid #fda259; width: .65cqw; height: .65cqw; border-radius: 1px; }
+  .wreck i:nth-child(5n) { background: #483c42; box-shadow: none; border: 0; border-radius: 50%; animation-name: smoke; }
+  @keyframes blast { from { transform: scale(.12); } to { transform: scale(2.8); opacity: 0; } }
+  @keyframes fireball {
+    0% { transform: scale(.25); }
+    24% { transform: scale(2); }
+    100% { transform: scale(1.35) translateY(-1cqw); opacity: 0; }
+  }
+  @keyframes smoke {
+    from { transform: rotate(var(--angle)) translateX(1cqw); opacity: .2; }
+    to { transform: translateY(-2cqw) rotate(var(--angle)) translateX(4cqw) scale(2,8); opacity: 0; }
+  }
   @keyframes spark {
-    from { transform: rotate(var(--angle)) translateX(12px); }
+    from { transform: rotate(var(--angle)) translateX(.5cqw); }
     to { transform: rotate(var(--angle)) translateX(var(--range)) scaleX(.1); opacity: 0; }
   }
   @media(prefers-reduced-motion: reduce) {
@@ -205,7 +274,11 @@
 </head>
 <body>
 <main class="game" id="field" aria-label="Tank battlefield"></main>
-<header class="game"><span id="identity"></span>
+<form popover id="rename">
+  <label>Username<input id="username" maxlength="20" required autocomplete="off" autofocus></label>
+  <button type="submit">Save</button><button type="button" popovertarget="rename" popovertargetaction="hide">Cancel</button>
+</form>
+<header class="game"><button id="identity" title="Change username" popovertarget="rename"></button>
   <button id="toggleScores" aria-controls="scores" aria-expanded="false" aria-keyshortcuts="B">Scoreboard <kbd>B</kbd><span id="myScore"></span></button>
   <div id="scores" hidden>
     <div>Round standings <span>Frags</span></div>
@@ -215,7 +288,7 @@
 <aside><span></span> · <output>Connecting…</output><div><button id="sound" aria-label="Game sound" aria-keyshortcuts="M" title="Toggle sound (M)">Sound on</button><button id="invite">Invite ↗</button></div></aside>
 <section class="game" aria-label="Scoreboard">
   <span data-team="0"><em>VOLT</em> <b id="volt">0</b></span>
-  <div><div id="clock"></div><small id="mode"></small></div>
+  <small id="mapName"></small><div><div id="clock"></div><small id="mode"></small></div>
   <span data-team="1"><b id="ember">0</b> <em>EMBER</em></span>
 </section>
 <nav class="game" id="roles" aria-label="Choose a team or spectate">
@@ -224,7 +297,13 @@
   <button value="spectate">Spectate <b>0</b></button>
 </nav>
 <div id="feed" role="log" aria-label="Battle activity"></div>
-<div class="game" id="banner"></div>
+<div class="game" id="banner" hidden>
+  <div id="winner"></div><div id="rematch"></div>
+  <table aria-label="Round results">
+    <thead><tr><th>Player</th><th>Frags</th><th>Damage</th><th>Shots</th><th>Hits</th><th>Accuracy</th></tr></thead>
+    <tbody id="results"></tbody>
+  </table>
+</div>
 <div class="game" id="notice" role="status"></div>
 <footer class="game"><div id="hint"></div><div id="rules"></div>
   <div id="hotbar" role="group" aria-label="Abilities and cooldowns">
@@ -238,8 +317,8 @@
       <b>BOOST <span></span></b><small>SHIFT</small>
     </div>
     <div class="skill" id="dodge">
-      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4 1 12 9 20 12 17 7 12 12 7ZM15 4 23 12 15 20 12 17 17 12 12 7Z"/></svg>
-      <b>DODGE <span></span></b><small>Q / E</small>
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12 12 2 22 12 19 15 12 8 5 15ZM5 18H19V22H5Z"/></svg>
+      <b>JUMP <span></span></b><small>Q / E</small>
     </div>
   </div>
 </footer>

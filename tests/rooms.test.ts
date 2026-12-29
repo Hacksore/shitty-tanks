@@ -43,6 +43,7 @@ test("5v5 team swaps, bot replacement, elimination, rematch, spectators and room
   assert.deepEqual(initial.match.alive, [5, 5]);
   const second = await join();
   assert.equal(second.update.type, "welcome");
+  assert.equal(second.update.match.map, initial.match.map);
   assert.equal(initial.packs.filter(p => p.kind === "medkit").length, 2);
   assert.equal(initial.packs.filter(p => p.kind === "shield").length, 2);
   assert.deepEqual(second.update.packs, initial.packs);
@@ -58,6 +59,15 @@ test("5v5 team swaps, bot replacement, elimination, rematch, spectators and room
   assert.ok(viewer.update.players.every(p => !p.bot));
   const viewerId = viewer.update.id;
   assert.ok(viewer.update.players.find(p => p.id === viewerId)!.spectating);
+  const renamed = waitFor(first.socket, u => u.type === "move" &&
+    u.players.some(p => p.id === viewerId && p.name === "Tank Ace"));
+  viewer.socket.send("name:  Tank   Ace ");
+  await renamed;
+  for (const name of ["tank ace", "<bad>", "  ", "a".repeat(21)]) {
+    const rejected = waitFor(first.socket, u => u.type === "nameError");
+    first.socket.send("name:" + name);
+    await rejected;
+  }
   const denied = waitFor(viewer.socket, u => u.type === "denied");
   viewer.socket.send("volt");
   await denied;
@@ -82,7 +92,9 @@ test("5v5 team swaps, bot replacement, elimination, rematch, spectators and room
   });
   assert.equal(volt.length, 5);
   const wipe = waitFor(viewer.socket, u => u.type === "match" && u.match.phase === "over" &&
-    u.match.alive[1] === 0 && u.players.filter(p => !p.spectating && p.team === 0).every(p => u.match.frags[p.id] === 1) &&
+    u.match.alive[1] === 0 && u.match.results?.length === 10 &&
+    u.match.results.filter(p => p.team === 0).every(p => p.shots >= 3 && p.hits === 3 && p.damage === 3) &&
+    u.players.filter(p => !p.spectating && p.team === 0).every(p => u.match.frags[p.id] === 1) &&
     u.players.filter(p => p.dead).length === 5);
   function drive() {
     for (const c of volt) c.socket.send("fire:0");
@@ -102,14 +114,14 @@ test("5v5 team swaps, bot replacement, elimination, rematch, spectators and room
   viewer.socket.send("ember");
   await filled;
   const restarted = waitFor(first.socket, u => u.type === "match" && u.match.phase === "live" &&
-    u.match.alive.every(n => n === 5) && !Object.keys(u.match.frags).length &&
+    u.match.map !== initial.match.map && u.match.alive.every(n => n === 5) && !Object.keys(u.match.frags).length &&
     u.players.every(p => !p.dead && p.hp === 3 && p.ammo === 3));
   await restarted;
 
-  const sidestep = waitFor(first.socket, u => u.type === "move" &&
+  const jump = waitFor(first.socket, u => u.type === "move" &&
     u.players.some(p => p.id === initial.id && (p.dodgeReady ?? 0) > u.now && (p.dodgeUntil ?? 0) > u.now));
   first.socket.send("q0");
-  await sidestep;
+  await jump;
 
   const other = await join("other&role=spectate");
   assert.equal(other.update.type, "welcome");

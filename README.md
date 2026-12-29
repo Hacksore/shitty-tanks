@@ -11,7 +11,9 @@ Anyone with the room name can join. Full rooms retry automatically.
 ## Tank Battle
 
 Each connection gets a random name unique within the room. Your name appears
-in the header and other players see it above your tank.
+in the header and other players see it above your tank. Click your name
+to edit it. Names must be unique in the room and can contain up to 20 letters,
+numbers, spaces, hyphens or underscores. The browser remembers your choice.
 
 Every round is **5v5**. Open a room alone to play alongside four bots against
 five bots. New arrivals replace bots, and bots take over disconnected players.
@@ -20,8 +22,8 @@ toggle the live frag rankings. The player who lands the killing shot earns
 one frag. Frags stay with players across swaps and reset each round.
 The team buttons show human seats taken.
 
-Steer with WASD or Vim keys (H left, J down, K up, L right). Release to stop normal movement.
-Aim with the mouse and fire with **left click or Space**. Each tank holds three missiles.
+Steer with WASD, the arrow keys or Vim keys (H left, J down, K up, L right). Release to stop normal movement.
+Aim with the mouse and fire with **left click, Space or X**. Each tank holds three missiles.
 Shots are spaced 600 ms apart. An empty magazine reloads automatically
 in two seconds. Press **R** to reload early. The fire panel shows remaining
 shots and the reload countdown. Everyone can see a countdown beside a
@@ -30,7 +32,9 @@ reloading tank’s name. Holding fire resumes shooting after reload.
 Each tank starts with 3 HP. Missiles deal 1 damage, pass through
 allies and stop at walls. Destroy all enemy tanks to win. At 90 seconds the
 team with more survivors wins, with a draw on equal counts. Tanks respawn
-at full health after a six-second intermission.
+at full health after a six-second intermission. The results table shows each
+player’s frags, damage dealt, shots fired, hits and accuracy. Shield impacts
+count as hits but deal no damage.
 
 Two red health packs appear at random locations each round. Drive over one
 to recover 1 HP. Full-health tanks leave it for someone else. Each collected
@@ -44,17 +48,22 @@ Tap Shift while moving to boost at 2.75× speed for 200 ms in a straight line.
 Boost recharges in five seconds. Collect a lightning bolt to refill instantly.
 Each bolt returns after eight seconds.
 
-Tap Q or E to sidestep left or right relative to your movement (or your last
-heading when stopped). You move 104 units sideways and can neither hit nor be
-hit for 180 ms. Dodge recharges in 2.5 seconds. You cannot dodge during a
-boost or boost during a dodge.
+Tap Q or E to jump 104 units in your movement direction, or along your last
+heading when stopped. For 180 ms you cannot shoot or be hit. Jump recharges
+in 2.5 seconds. Boost and jump cannot overlap.
 
 Press M or use the Sound button to toggle 8-bit effects. Sound starts after
 your first key press or click. Your browser remembers the setting.
 
-The bottom hotbar shows missile, boost and dodge availability. Striped walls divide
-the three lanes. Move diagonally into a wall to slide along it. Boosts and
-sidesteps cannot cross walls, so leave room to dodge before committing.
+The bottom hotbar shows missile, boost and jump availability. Rounds rotate
+through Foundry, Glacier Pass, Sun Temple and Neon Circuit. Each has its own
+cover layout. Your faint dashed aim guide ends at cover or the map edge.
+Your tank and username appear pink-purple on Volt and orange on Ember.
+Damaging shots push tanks back slightly. Only your own tank’s destruction
+shakes your view. Reduced motion disables shake and flying debris.
+
+Move diagonally into a wall to slide along it. Boosts and
+jumps cannot cross walls, so leave room to jump before committing.
 
 The server moves tanks at 120 arena units per second at 20 Hz. It checks
 missiles against moving tanks and cover in a shared 1280 × 800 arena.

@@ -1,7 +1,7 @@
 import { randomName } from "./names";
 import { DurableObject } from "cloudflare:workers";
-import { PowerUps, advance, collect, simulate, fire, reload, advanceBot, finish, smallerTeam, start } from "./game";
-import { canFire, magazineSize, maxHp, type Missile, boosting, type Dodge, teamSize, roundTime, type Team, pickups, type Play, type Point, capacity, roomPattern, tick, type Player, type Update } from "../protocol";
+import { statsFor, PowerUps, advance, collect, simulate, fire, reload, advanceBot, finish, smallerTeam, start } from "./game";
+import { maps, canFire, magazineSize, maxHp, type Missile, boosting, type Dodge, teamSize, roundTime, type Team, pickups, type Play, type Point, capacity, roomPattern, tick, type Player, type Update } from "../protocol";
 
 export default {
   fetch(request, _env, ctx) {
@@ -53,7 +53,7 @@ export class Room extends DurableObject {
   }
 
   private nextName() {
-    return randomName(new Set(this.all().map(p => p.name)));
+    return randomName(new Set(this.all().map(p => p.name.toLowerCase())));
   }
 
   private roster() {
@@ -92,9 +92,10 @@ export class Room extends DurableObject {
         p.heading = team ? Math.PI : 0;
       });
     }
-    this.match = start(this.roster(), Date.now());
+    const map = this.match.phase === "over" ? (this.match.map + 1) % maps.length : 0;
+    this.match = start(this.roster(), Date.now(), map);
     this.packs = new PowerUps();
-    this.packs.spawn(this.roster(), Date.now());
+    this.packs.spawn(this.roster(), Date.now(), map);
     if (notify) this.sync();
     this.schedule();
     this.wake();
@@ -170,6 +171,22 @@ export class Room extends DurableObject {
     const player = this.players.get(socket);
     const now = Date.now();
     if (!player || typeof message !== "string") return;
+    if (message.startsWith("name:")) {
+      const name = message.slice(5).trim().replace(/ +/g, " ");
+      const reason = !/^[\p{L}\p{N}_ -]{1,20}$/u.test(name)
+        ? "Use 1–20 letters, numbers, spaces, - or _"
+        : this.all().some(p => p !== player && p.name.toLowerCase() === name.toLowerCase())
+          ? "That name is already taken" : "";
+      if (reason) {
+        socket.send(JSON.stringify({ type: "nameError", reason } satisfies Update));
+        return;
+      }
+      player.name = name;
+      socket.serializeAttachment(player);
+      for (const m of this.missiles) if (m.actor === player.id) m.name = name;
+      this.broadcast({ type: "move", now, players: [player] });
+      return;
+    }
     if (message === "volt" || message === "ember" || message === "spectate") {
       const watching = message === "spectate";
       const team = watching ? player.team : message === "volt" ? 0 : 1;
@@ -244,23 +261,23 @@ export class Room extends DurableObject {
     const roster = this.roster();
     const previous = new Map<Player, Point>();
     let collected = false;
-    let packsChanged = this.packs.waiting && this.packs.spawn(roster, now);
+    let packsChanged = this.packs.waiting && this.packs.spawn(roster, now, this.match.map);
     for (const p of roster) {
       if (p.dead) continue;
       const from = { x: p.x, y: p.y };
       let moved;
       if (p.bot) {
         if (now < this.match.ends - roundTime + 1800) continue;
-        moved = advanceBot(p, roster, now);
+        moved = advanceBot(p, roster, now, this.match.map);
       } else {
         const input = this.inputs.get(p);
         if (input && now >= input.until) this.inputs.delete(p);
         if (input && (input.pending || now < input.until)) {
-          moved = advance(p, input.held, now, input.boost, input.dodge);
+          moved = advance(p, input.held, now, input.boost, input.dodge, this.match.map);
           input.pending = input.boost = false;
           delete input.dodge;
         } else if (boosting(p, now)) {
-          moved = advance(p, 0, now);
+          moved = advance(p, 0, now, false, undefined, this.match.map);
         }
       }
       const aim = this.shots.get(p);
@@ -270,6 +287,7 @@ export class Room extends DurableObject {
         if (missile) {
           this.nextMissile++;
           this.missiles.push(missile);
+          statsFor(this.match, p.id).shots++;
           moved = true;
         }
       }

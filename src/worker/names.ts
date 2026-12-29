@@ -26,7 +26,7 @@ export function randomName(taken: Set<string>) {
   for (let offset = 0; offset < total; offset++) {
     const i = (start + offset) % total;
     const name = modifiers[Math.floor(i / nouns.length)] + " " + nouns[i % nouns.length];
-    if (!taken.has(name)) return name;
+    if (!taken.has(name.toLowerCase())) return name;
   }
   throw new Error("No available cursor names");
 }
