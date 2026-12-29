@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { HealthPacks, advance, collect, fire, simulate, start } from "../src/worker/game.ts";
+import { PowerUps, advance, collect, fire, simulate, start } from "../src/worker/game.ts";
 import { walls, burstTime, rechargeTime, pickups, pickupTime, keys, arenaHeight, arenaWidth, speed, tick, cooldown, roundTime, type Player, type Team } from "../src/protocol.ts";
 
 function player(id: string, team: Team, x = .5): Player {
@@ -142,12 +142,12 @@ test("walls absorb missiles and expired rounds ignore shots", () => {
 });
 
 test("shared health packs heal once along a dodge and respawn away from tanks and cover", () => {
-  const packs = new HealthPacks();
+  const packs = new PowerUps();
   const tank = player("a", 0);
   assert.ok(packs.spawn([tank], 0));
-  assert.equal(packs.active.length, 2);
+  assert.equal(packs.active.length, 4);
   assert.equal(packs.waiting, false);
-  const first = packs.active[0];
+  const first = packs.active.find(pack => pack.kind === "medkit")!;
   const from = { x: first.x - 52 / arenaWidth, y: first.y };
   tank.x = first.x + 52 / arenaWidth;
   tank.y = first.y;
@@ -157,17 +157,55 @@ test("shared health packs heal once along a dodge and respawn away from tanks an
   assert.equal(packs.collect({ ...tank, dead: true, hp: 0 }, from, 100), false);
   assert.ok(packs.collect(tank, from, 100));
   assert.equal(tank.hp, 3);
-  assert.equal(packs.active.length, 1);
+  assert.equal(packs.active.length, 3);
   assert.equal(packs.collect({ ...tank, hp: 1 }, first, 100), false);
   assert.equal(packs.spawn([tank], 8099), false);
   assert.ok(packs.spawn([tank], 14100));
-  assert.equal(packs.active.length, 2);
-  const { x, y } = packs.active[1];
-  for (const p of [tank, ...pickups, packs.active[0]]) {
+  assert.equal(packs.active.length, 4);
+  const { x, y, kind } = packs.active.at(-1)!;
+  assert.equal(kind, "medkit");
+  for (const p of [tank, ...pickups, ...packs.active.slice(0, -1)]) {
     assert.ok(Math.hypot((x - p.x) * arenaWidth, (y - p.y) * arenaHeight) >= 96);
   }
   for (const w of walls) {
     assert.ok(x * arenaWidth < w.x - 48 || x * arenaWidth > w.x + w.width + 48 ||
       y * arenaHeight < w.y - 48 || y * arenaHeight > w.y + w.height + 48);
   }
+});
+
+test("shields block exactly one missile, never stack and reset on rematch", () => {
+  const packs = new PowerUps();
+  const tank = player("a", 0), enemy = player("b", 1);
+  const roster = [tank, enemy];
+  const match = start(roster, 0);
+  packs.spawn(roster, 0);
+  function takeShield(now: number) {
+    const shield = packs.active.find(pack => pack.kind === "shield")!;
+    tank.x = shield.x;
+    tank.y = shield.y;
+    return packs.collect(tank, tank, now);
+  }
+  assert.ok(takeShield(0));
+  assert.equal(tank.hp, 3);
+  assert.equal(takeShield(1), false);
+  assert.equal(packs.active.length, 3);
+  enemy.x = tank.x + .04;
+  enemy.y = tank.y;
+  enemy.aim = Math.PI;
+  const shot = fire(enemy, 1, 100)!;
+  const shots = [shot, { ...shot, id: 2 }];
+  const hits = simulate(match, roster, new Map(), shots, 100);
+  assert.equal(shots.length, 0);
+  assert.equal(hits[0].blocked, true);
+  assert.equal(hits[0].hp, 3);
+  assert.ok(!hits[1].blocked);
+  assert.equal(tank.hp, 2);
+  assert.ok(!tank.shield);
+  assert.deepEqual(match.alive, [1, 1]);
+  assert.ok(takeShield(200));
+  assert.equal(packs.spawn(roster, 7999), false);
+  assert.ok(packs.spawn(roster, 14200));
+  assert.equal(packs.active.filter(pack => pack.kind === "shield").length, 2);
+  start(roster, 15000);
+  assert.ok(!tank.shield);
 });

@@ -13,8 +13,8 @@ Anyone with the room name can join. Full rooms retry automatically.
 Each connection gets a random name unique within the room. Your name appears
 in the header and other players see it above your tank.
 
-Every round is **3v3**. Open a room alone to play alongside two bots against
-three bots. New arrivals replace bots, and bots take over disconnected players.
+Every round is **5v5**. Open a room alone to play alongside four bots against
+five bots. New arrivals replace bots, and bots take over disconnected players.
 The top scoreboard shows survivors. The team buttons show human seats taken.
 
 Steer with WASD or Vim keys (H left, J down, K up, L right). Release to stop normal movement.
@@ -27,6 +27,10 @@ at full health after a six-second intermission.
 Two red health packs appear at random locations each round. Drive over one
 to recover 1 HP. Full-health tanks leave it for someone else. Each collected
 pack reappears at a random open spot after 8–14 seconds.
+
+Two cyan shield pickups also spawn in random open spots and return after
+8–14 seconds. Drive over one to block the next missile. A glowing ring marks
+protected tanks. Shields do not stack and reset each round.
 
 Tap Shift while moving to boost at 2.75× speed for 200 ms in a straight line.
 Boost recharges in five seconds. Collect a lightning bolt to refill instantly.
@@ -50,7 +54,10 @@ missiles against moving tanks and cover in a shared 1280 × 800 arena.
 Invite copies the room link. Choose Volt, Ember, or Spectate with the room
 controls, or use `?role=volt`, `?role=ember` or `?role=spectate`. Automatic
 placement prefers a living bot on the team with fewer humans. If only eliminated
-bots remain, you take a seat for the next round. When all six seats have humans,
+bots remain, you take a seat for the next round. If the other team is full, a living player
+can switch by trading tanks with the living opponent closest to their lane.
+Both tanks keep their positions, HP and cooldowns. Eliminated players wait
+until the next round. When all ten seats have humans,
 new arrivals spectate and can choose a team when a spot opens. Up to 100 people
 can connect to each room, including spectators.
 

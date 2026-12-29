@@ -79,6 +79,14 @@
     box-shadow: inset 0 2px #859aba44, inset 0 -4px #111824, 0 3px 6px #0006; }
   .tag.dodging + svg { opacity: .6; filter: drop-shadow(0 0 9px #d399ff); }
   .tag.dodging::before { content: ""; position: absolute; inset: -34px; border: 2px solid #e3bcff; border-radius: 50%; }
+  .shield { width: 2.5cqw; height: 2.8cqw; transform: translate(-50%, -50%);
+    filter: drop-shadow(0 0 .65cqw #47e8ff99); }
+  .shield::before, .shield::after { content: ""; position: absolute; inset: 0; background: #a5faff;
+    clip-path: polygon(50% 0, 97% 17%, 91% 61%, 76% 83%, 50% 100%, 24% 83%, 9% 61%, 3% 17%); }
+  .shield::after { inset: 12%; background: linear-gradient(90deg, #16c1df 50%, #076ba3 50%); }
+  .tag.shielded .health::after { box-shadow: 0 0 .5cqw #58efff; }
+  .tag.shielded::before { content: ""; position: absolute; inset: -2.25cqw; border: 2px solid #75f6ff;
+    border-radius: 50%; box-shadow: inset 0 0 1cqw #27c9ffa6, 0 0 .6cqw #27c9ff88; }
   .medkit { width: 2.6cqw; height: 2.15cqw; transform: translate(-50%, -50%);
     background: #db355d; border: 1px solid #ffa1b8; border-radius: .48cqw;
     box-shadow: inset 0 -.3cqw #962440, inset 0 .16cqw #ff829f, 0 0 1.5cqw #ff416c66; }

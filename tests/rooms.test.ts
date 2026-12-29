@@ -3,7 +3,7 @@ import test from "node:test";
 import { createServer } from "vite";
 import { capacity, type Update } from "../src/protocol.ts";
 
-test("3v3 bot replacement, elimination, rematch, spectators and room capacity", { timeout: 30000 }, async t => {
+test("5v5 team swaps, bot replacement, elimination, rematch, spectators and room capacity", { timeout: 30000 }, async t => {
   const server = await createServer({ server: { port: 0, host: "127.0.0.1" }, logLevel: "error" });
   await server.listen();
   const sockets: WebSocket[] = [];
@@ -38,22 +38,23 @@ test("3v3 bot replacement, elimination, rematch, spectators and room capacity", 
   const first = await join();
   assert.equal(first.update.type, "welcome");
   const initial = first.update;
-  assert.equal(initial.players.length, 6);
-  assert.equal(initial.players.filter(p => p.bot).length, 5);
-  assert.deepEqual(initial.match.alive, [3, 3]);
+  assert.equal(initial.players.length, 10);
+  assert.equal(initial.players.filter(p => p.bot).length, 9);
+  assert.deepEqual(initial.match.alive, [5, 5]);
   const second = await join();
   assert.equal(second.update.type, "welcome");
-  assert.equal(initial.packs.length, 2);
+  assert.equal(initial.packs.filter(p => p.kind === "medkit").length, 2);
+  assert.equal(initial.packs.filter(p => p.kind === "shield").length, 2);
   assert.deepEqual(second.update.packs, initial.packs);
   const id = second.update.id;
   const rival = second.update.players.find(p => p.id === id)!;
-  assert.equal(second.update.players.length, 6);
-  assert.equal(second.update.players.filter(p => p.bot).length, 4);
+  assert.equal(second.update.players.length, 10);
+  assert.equal(second.update.players.filter(p => p.bot).length, 8);
   assert.ok(initial.players.some(p => p.bot && p.team === rival.team && p.x === rival.x && p.y === rival.y));
-  const others = await Promise.all(Array.from({ length: 4 }, () => join()));
+  const others = await Promise.all(Array.from({ length: 8 }, () => join()));
   const viewer = await join();
   assert.equal(viewer.update.type, "welcome");
-  assert.equal(viewer.update.players.filter(p => !p.spectating).length, 6);
+  assert.equal(viewer.update.players.filter(p => !p.spectating).length, 10);
   assert.ok(viewer.update.players.every(p => !p.bot));
   const viewerId = viewer.update.id;
   assert.ok(viewer.update.players.find(p => p.id === viewerId)!.spectating);
@@ -61,15 +62,27 @@ test("3v3 bot replacement, elimination, rematch, spectators and room capacity", 
   viewer.socket.send("volt");
   await denied;
 
-  // All three Volt players fire down their lanes.
+  assert.equal(new Set(initial.players.map(p => p.x + "," + p.y)).size, 10);
+  const original = initial.players.find(p => p.id === initial.id)!;
+  for (const team of [1, 0] as const) {
+    const swapped = waitFor(viewer.socket, u => u.type === "match" &&
+      u.players.some(p => p.id === initial.id && p.team === team && p.x === (team ? rival : original).x) &&
+      u.players.some(p => p.id === id && p.team !== team && p.x === (team ? original : rival).x) &&
+      u.match.alive.every(n => n === 5) && [0, 1].every(side =>
+        u.players.filter(p => p.team === side && !p.spectating && !p.bot).length === 5));
+    first.socket.send(team ? "ember" : "volt");
+    await swapped;
+  }
+
+  // All five Volt players fire down their lanes.
   const volt = [first, ...others].filter(({ update }) => {
     assert.equal(update.type, "welcome");
     const { id, players } = update;
     return players.some(p => p.id === id && p.team === 0);
   });
-  assert.equal(volt.length, 3);
+  assert.equal(volt.length, 5);
   const wipe = waitFor(viewer.socket, u => u.type === "match" && u.match.phase === "over" &&
-    u.match.alive[1] === 0 && u.players.filter(p => p.dead).length === 3);
+    u.match.alive[1] === 0 && u.players.filter(p => p.dead).length === 5);
   function drive() {
     for (const c of volt) c.socket.send("fire:0");
   }
@@ -88,7 +101,7 @@ test("3v3 bot replacement, elimination, rematch, spectators and room capacity", 
   viewer.socket.send("ember");
   await filled;
   const restarted = waitFor(first.socket, u => u.type === "match" && u.match.phase === "live" &&
-    u.match.alive.every(n => n === 3) && u.players.every(p => !p.dead && p.hp === 3));
+    u.match.alive.every(n => n === 5) && u.players.every(p => !p.dead && p.hp === 3));
   await restarted;
 
   const sidestep = waitFor(first.socket, u => u.type === "move" &&
@@ -98,10 +111,10 @@ test("3v3 bot replacement, elimination, rematch, spectators and room capacity", 
 
   const other = await join("other&role=spectate");
   assert.equal(other.update.type, "welcome");
-  assert.equal(other.update.players.filter(p => p.bot).length, 6);
+  assert.equal(other.update.players.filter(p => p.bot).length, 10);
   const botMove = waitFor(other.socket, u => u.type === "move" && u.players.some(p => p.bot && p.heading !== undefined));
   await botMove;
-  const rest = await Promise.all(Array.from({ length: capacity - 5 }, () => join()));
+  const rest = await Promise.all(Array.from({ length: capacity - 9 }, () => join()));
   assert.equal(rest.filter(c => c.update.type === "full").length, 1);
   const left = waitFor(first.socket, u => u.type === "leave" && u.id === viewerId);
   viewer.socket.close();

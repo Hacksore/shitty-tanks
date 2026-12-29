@@ -1,4 +1,4 @@
-import { arenaWidth, arenaHeight, walls, dodgeCooldown, dodgeTime, burstTime, cooldown, type Missile, dodging, boosting, pickups, rechargeTime, teams, type Match, type Player, type Point, type Team } from "../protocol";
+import { arenaWidth, arenaHeight, walls, dodgeCooldown, dodgeTime, burstTime, cooldown, type Missile, type Pack, dodging, boosting, pickups, rechargeTime, teams, type Match, type Player, type Point, type Team } from "../protocol";
 import { createTank } from "./cursor";
 
 export const get = (id: string) => document.getElementById(id)!;
@@ -31,11 +31,12 @@ for (const { x, y, width, height } of walls) {
 }
 
 const packs: HTMLElement[] = [];
-export function renderPacks(points: Point[]) {
+export function renderPacks(points: Pack[]) {
   while (packs.length > points.length) packs.pop()!.remove();
   points.forEach((p, i) => {
-    const pack = packs[i] ??= layer("medkit");
-    pack.setAttribute("aria-label", "Health pack +1 HP");
+    const pack = packs[i] ??= layer(p.kind);
+    pack.className = p.kind;
+    pack.setAttribute("aria-label", p.kind === "shield" ? "Shield · Blocks one missile" : "Health pack +1 HP");
     pack.style.left = p.x * 100 + "%";
     pack.style.top = p.y * 100 + "%";
   });
@@ -132,6 +133,7 @@ export function avatar(player: Player, local = false) {
       }
       tag.classList.toggle("boosting", boosting(p, now));
       tag.classList.toggle("dodging", dodging(p, now));
+      tag.classList.toggle("shielded", !!p.shield);
       health.style.setProperty("--hp", String(p.hp));
       const label = local ? "YOU" : p.name + (p.bot ? " · BOT" : "");
       if (tag.dataset.label !== label) tag.dataset.label = label;
@@ -157,7 +159,7 @@ export function scoreboard(match: Match, me: Player, now: number) {
   if (get("identity").dataset.team !== team) get("identity").dataset.team = team;
   write(get("banner"), over ? winner + " · New round in " + secs : "");
   write(get("hint"), over ? "Round complete" : me.spectating ? "Spectating" :
-    me.dead ? "Eliminated · Watching" : dodging(me, now) ? "Dodging" : `${me.hp} / 3 HP`);
+    me.dead ? "Eliminated · Watching" : dodging(me, now) ? "Dodging" : `${me.hp} / 3 HP${me.shield ? " · Shield active" : ""}`);
   write(get("rules"), me.spectating ? "Choose a team to replace a bot" :
     me.dead ? "Back next round" : "WASD / HJKL move · Mouse aim · Left click / Space fire");
 }

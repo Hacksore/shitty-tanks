@@ -1,4 +1,4 @@
-import { walls, maxHp, tankRadius, type Missile, dodging, dodgeCooldown, dodgeTime, type Dodge, boosting, burstTime, rechargeTime, pickups, pickupTime, arenaWidth, arenaHeight, heading, keys, speed, tick, cooldown, roundTime, type Point, type Match, type Player, type Play, type Team } from "../protocol.ts";
+import { walls, maxHp, tankRadius, type Missile, type Pack, dodging, dodgeCooldown, dodgeTime, type Dodge, boosting, burstTime, rechargeTime, pickups, pickupTime, arenaWidth, arenaHeight, heading, keys, speed, tick, cooldown, roundTime, type Point, type Match, type Player, type Play, type Team } from "../protocol.ts";
 
 export function advance(p: Player, held: number, now = Date.now(), boost = false, dodge?: Dodge) {
   if (p.dead || p.spectating) return false;
@@ -95,36 +95,43 @@ function crosses(p: Point, from: Point, pickup: Point) {
   return Math.hypot(x - t * dx, y - t * dy) <= 22;
 }
 
-export class HealthPacks {
-  active: Point[] = [];
-  private due = [0, 0];
+export class PowerUps {
+  active: Pack[] = [];
+  private due: { kind: Pack["kind"]; at: number }[] = [
+    { kind: "medkit", at: 0 }, { kind: "medkit", at: 0 },
+    { kind: "shield", at: 0 }, { kind: "shield", at: 0 },
+  ];
 
   get waiting() { return this.due.length > 0; }
 
   spawn(players: Player[], now: number) {
     const before = this.active.length;
     const occupied = [...pickups, ...players.filter(p => !p.dead && !p.spectating), ...this.active];
-    for (let attempt = 0; attempt < 40 && this.due.some(time => time <= now); attempt++) {
+    for (let attempt = 0; attempt < 40; attempt++) {
+      const index = this.due.findIndex(item => item.at <= now);
+      if (index < 0) break;
       const x = 64 + Math.random() * (arenaWidth - 128);
       const y = 64 + Math.random() * (arenaHeight - 128);
       if (walls.some(w => x >= w.x - 48 && x <= w.x + w.width + 48 &&
           y >= w.y - 48 && y <= w.y + w.height + 48)) continue;
       if (occupied.some(p => Math.hypot(x - p.x * arenaWidth, y - p.y * arenaHeight) < 96)) continue;
-      const pack = { x: x / arenaWidth, y: y / arenaHeight };
+      const pack = { kind: this.due[index].kind, x: x / arenaWidth, y: y / arenaHeight };
       this.active.push(pack);
       occupied.push(pack);
-      this.due.splice(this.due.findIndex(time => time <= now), 1);
+      this.due.splice(index, 1);
     }
     return this.active.length !== before;
   }
 
   collect(p: Player, from: Point, now: number) {
-    if (p.dead || p.spectating || p.hp >= maxHp) return false;
-    const index = this.active.findIndex(pack => crosses(p, from, pack));
+    if (p.dead || p.spectating) return false;
+    const index = this.active.findIndex(pack =>
+      (pack.kind === "shield" ? !p.shield : p.hp < maxHp) && crosses(p, from, pack));
     if (index < 0) return false;
-    p.hp++;
-    this.active.splice(index, 1);
-    this.due.push(now + 8000 + Math.random() * 6000);
+    const [{ kind }] = this.active.splice(index, 1);
+    if (kind === "shield") p.shield = true;
+    else p.hp++;
+    this.due.push({ kind, at: now + 8000 + Math.random() * 6000 });
     return true;
   }
 }
@@ -155,6 +162,7 @@ export function start(players: Player[], now: number): Match {
     delete p.dodgeReady;
     delete p.dead;
     delete p.ready;
+    delete p.shield;
     p.hp = maxHp;
     p.aim = p.heading;
   }
@@ -249,12 +257,14 @@ export function simulate(match: Match, players: Player[], previous: Map<Player, 
       if (m.x >= 0 && m.x <= 1 && m.y >= 0 && m.y <= 1) missiles[kept++] = m;
       continue;
     }
-    if (target && --target.hp === 0) {
+    const blocked = target?.shield;
+    if (target && blocked) delete target.shield;
+    else if (target && --target.hp === 0) {
       target.dead = true;
       match.alive[target.team]--;
     }
     plays.push({ actor: m.actor, name: m.name, team: m.team, target: target?.id,
-      hp: target?.hp, hit: { x: m.x, y: m.y } });
+      blocked, hp: target?.hp, hit: { x: m.x, y: m.y } });
   }
   missiles.length = kept;
   if (match.alive.includes(0)) {

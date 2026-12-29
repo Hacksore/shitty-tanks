@@ -56,7 +56,9 @@ function updateRoster() {
     const current = choice.value === selected;
     choice.setAttribute("aria-pressed", String(current));
     const count = humans[Number(choice.dataset.team)];
-    choice.disabled = !current && choice.value !== "spectate" && count >= teamSize;
+    const full = !current && choice.value !== "spectate" && count >= teamSize;
+    choice.disabled = full && !!me.spectating;
+    choice.title = full && !me.spectating ? "Swap tanks with a player on this team" : "";
     write(choice.querySelector("b")!, choice.value === "spectate" ? String(watching) : count + "/" + teamSize);
   }
   const bots = 2 * teamSize - humans[0] - humans[1];
@@ -120,7 +122,7 @@ function updateRoom(update: Update) {
         else play(local?.player.team === (volt > ember ? 0 : 1) ? "win" : "loss", .85, .22);
       }
       match = update.match;
-      if (newRound && match.phase === "live") flash("3v3 · Last team standing");
+      if (newRound && match.phase === "live") flash(`${teamSize}v${teamSize} · Last team standing`);
       const ids = new Set(update.players.map(p => p.id));
       for (const [id, view] of players) {
         if (ids.has(id)) continue;
@@ -143,10 +145,19 @@ function updateRoom(update: Update) {
       const relocated = newRound || view.player.team !== p.team;
       if (self) {
         local = view;
+        if (view.player.team !== p.team && !p.spectating) {
+          release();
+          role = teams[p.team].toLowerCase();
+          flash("Switched to " + teams[p.team]);
+        }
         if (p.dead || match.phase === "over") release();
       }
       if (!relocated && !p.spectating && match.phase === "live") {
         const before = view.player;
+        if (self && !before.spectating && p.shield && !before.shield) {
+          flash("Shield up · Blocks one missile");
+          play("refill", .85);
+        }
         if (self && !before.spectating && p.hp > before.hp) {
           flash("+1 HP");
           play("refill", .85);
@@ -169,10 +180,16 @@ function updateRoom(update: Update) {
       root.classList.add("connected");
     }
     if (update.type === "match") {
-      for (const { actor, target, hit, name, team, hp } of update.plays ?? []) {
+      for (const { actor, target, hit, name, team, hp, blocked } of update.plays ?? []) {
         explode(hit, team, hp === 0);
         if (!target) continue;
         const self = target === local?.player.id;
+        if (blocked) {
+          play("dodge", self || actor === local?.player.id ? .9 : .25);
+          if (self) flash("Shield absorbed the hit");
+          else if (actor === local?.player.id) flash("Enemy shield broken");
+          continue;
+        }
         play(self && !hp ? "down" : "hit", self || actor === local?.player.id ? 1 : .35);
         if (!hp) log(`${name} eliminated ${players.get(target)!.player.name}`, team);
         if (actor === local?.player.id) flash(hp ? `Hit · ${hp} HP left` : "Tank destroyed!");

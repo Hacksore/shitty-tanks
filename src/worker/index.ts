@@ -1,6 +1,6 @@
 import { randomName } from "./names";
 import { DurableObject } from "cloudflare:workers";
-import { HealthPacks, advance, collect, simulate, fire, advanceBot, finish, smallerTeam, start } from "./game";
+import { PowerUps, advance, collect, simulate, fire, advanceBot, finish, smallerTeam, start } from "./game";
 import { maxHp, type Missile, boosting, type Dodge, teamSize, roundTime, type Team, pickups, type Play, type Point, capacity, roomPattern, tick, type Player, type Update } from "../protocol";
 
 export default {
@@ -25,7 +25,7 @@ export class Room extends DurableObject {
   private missiles: Missile[] = [];
   private shots = new Map<Player, number>();
   private nextMissile = 1;
-  private packs = new HealthPacks();
+  private packs = new PowerUps();
   private returns = pickups.map(() => 0);
   private bots = new Set<Player>();
   private eliminated = new Set<string>();
@@ -88,12 +88,12 @@ export class Room extends DurableObject {
       }
       this.roster().filter(p => p.team === team).forEach((p, index) => {
         p.x = team ? .86 : .14;
-        p.y = [.5, .25, .75][index];
+        p.y = [.5, .275, .725, .105, .895][index];
         p.heading = team ? Math.PI : 0;
       });
     }
     this.match = start(this.roster(), Date.now());
-    this.packs = new HealthPacks();
+    this.packs = new PowerUps();
     this.packs.spawn(this.roster(), Date.now());
     if (notify) this.sync();
     this.schedule();
@@ -174,16 +174,32 @@ export class Room extends DurableObject {
       const watching = message === "spectate";
       const team = watching ? player.team : message === "volt" ? 0 : 1;
       if (!!player.spectating === watching && player.team === team) return;
-      const slot = watching ? undefined : this.openSlot(team);
-      if (!watching && (!slot || this.eliminated.has(player.id))) {
-        const reason = !slot ? "Team full" : "Eliminated · Wait for the next round";
-        socket.send(JSON.stringify({ type: "denied", reason } satisfies Update));
+      if (!watching && this.eliminated.has(player.id)) {
+        socket.send(JSON.stringify({ type: "denied", reason: "Eliminated · Wait for the next round" } satisfies Update));
         return;
+      }
+      const slot = watching ? undefined : this.openSlot(team);
+      if (!watching && !slot) {
+        // A spectator has no seat to offer. Active players trade tanks in place.
+        const partner = !player.spectating && [...this.players.entries()]
+          .filter(([, p]) => !p.spectating && p.team === team && !p.dead)
+          .sort(([, a], [, b]) => Math.abs(a.y - player.y) - Math.abs(b.y - player.y))[0];
+        if (!partner) {
+          socket.send(JSON.stringify({ type: "denied", reason: player.spectating ?
+            "Team full" : "No surviving tanks · Wait for the next round" } satisfies Update));
+          return;
+        }
+        const [otherSocket, other] = partner;
+        this.shots.delete(other);
+        this.inputs.delete(other);
+        this.players.set(otherSocket, this.takeSlot(other, player));
+        this.players.set(socket, this.takeSlot(player, other));
+      } else {
+        if (!player.spectating) this.replaceWithBot(player);
+        this.players.set(socket, slot ? this.takeSlot(player, slot) : { ...player, spectating: true });
       }
       this.shots.delete(player);
       this.inputs.delete(player);
-      if (!player.spectating) this.replaceWithBot(player);
-      this.players.set(socket, slot ? this.takeSlot(player, slot) : { ...player, spectating: true });
       this.sync();
       this.wake();
       return;

@@ -22,23 +22,24 @@ export function boosting(p: Player, now: number) {
 }
 export const roomPattern = /^[a-z0-9_-]{1,32}$/;
 export const roundTime = 90_000;
-export const teamSize = 3;
+export const teamSize = 5;
 export const cooldown = 600;
 export const teams = ["Volt", "Ember"] as const;
 export type Team = 0 | 1;
 export type Point = { x: number; y: number };
+export type Pack = Point & { kind: "medkit" | "shield" };
 export type Player = Point & {
-  id: string; name: string; hp: number; aim?: number; team: Team; spectating?: boolean;
+  id: string; name: string; hp: number; shield?: boolean; aim?: number; team: Team; spectating?: boolean;
   dodgeUntil?: number; dodgeReady?: number;
   burstUntil?: number; refillAt?: number; heading?: number; bot?: boolean; dead?: boolean; ready?: number;
 };
 export type Match = { phase: "live" | "over"; ends: number; alive: [number, number] };
 export type Missile = Point & { id: number; actor: string; name: string; team: Team; angle: number };
-export type Play = { actor: string; name: string; team: Team; target?: string; hit: Point; hp?: number };
+export type Play = { actor: string; name: string; team: Team; target?: string; hit: Point; blocked?: boolean; hp?: number };
 export type Update =
-  | { type: "welcome"; id: string; players: Player[]; missiles: Missile[]; match: Match; now: number; packs: Point[]; returns: number[] }
-  | { type: "match"; players: Player[]; missiles: Missile[]; match: Match; now: number; packs: Point[]; returns: number[]; plays?: Play[] }
-  | { type: "move"; now: number; players: Player[]; missiles?: Missile[]; packs?: Point[]; returns?: number[] }
+  | { type: "welcome"; id: string; players: Player[]; missiles: Missile[]; match: Match; now: number; packs: Pack[]; returns: number[] }
+  | { type: "match"; players: Player[]; missiles: Missile[]; match: Match; now: number; packs: Pack[]; returns: number[]; plays?: Play[] }
+  | { type: "move"; now: number; players: Player[]; missiles?: Missile[]; packs?: Pack[]; returns?: number[] }
   | { type: "leave"; id: string }
   | { type: "denied"; reason: string }
   | { type: "full" };
