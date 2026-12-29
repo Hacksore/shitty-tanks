@@ -11,6 +11,20 @@ test("5v5 team swaps, bot replacement, elimination, rematch, spectators and room
     for (const socket of sockets) socket.close();
     await server.close();
   });
+  // Test servers use ephemeral storage, separate from real pending drafts.
+  const origin = new URL(server.resolvedUrls!.local[0]).origin;
+  function post(path: string, body: object, headers = {}) {
+    return fetch(origin + path, {method: "POST", headers: {
+      "content-type": "application/json", origin, "x-tank-prompt": "1", ...headers,
+    }, body: JSON.stringify(body)});
+  }
+  const added = await post("/prompts", {action: "add", text: "Sample draft"});
+  assert.equal(added.status, 201);
+  assert.equal(await added.text(), "");
+  for (const action of ["list", "approve", "reject", "remove"]) {
+    assert.equal((await post("/prompts", {action})).status, 403);
+  }
+  assert.equal((await post("/__local-prompts", {action: "list"}, {"cf-connecting-ip":"192.0.2.1"})).status, 403);
   const base = server.resolvedUrls!.local[0].replace(/^http/, "ws");
 
   function join(room = "test") {

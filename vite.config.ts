@@ -18,7 +18,7 @@ export default defineConfig({
   },
   plugins: [
     localPrompts(local.TANKS_CODEX_THREAD, local.TANKS_REVIEW_KEY, local.TANKS_INBOX === "production"),
-    cloudflare(),
+    cloudflare({ persistState: !process.env.NODE_TEST_CONTEXT }),
     share && {
       name: "pigg-tunnel",
       configureServer(server) {

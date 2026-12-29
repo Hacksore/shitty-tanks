@@ -66,8 +66,8 @@ export function localPrompts(thread: string, key: string, production: boolean): 
     apply: "serve",
     enforce: "pre",
     configureServer(server) {
-      if (!thread || !key) return;
-      server.middlewares.use("/__local-prompts", promptQueue(thread, async (origin, id) => {
+
+      server.middlewares.use("/__local-prompts", promptQueue(key ? thread : "", async (origin, id) => {
         const response = await fetch((production ? "https://pi.gg" : origin) + "/prompts", {
           method: "POST", redirect: "error", signal: AbortSignal.timeout(5000),
           headers: { "Content-Type": "application/json", Authorization: "Bearer " + key },
