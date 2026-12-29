@@ -53,10 +53,9 @@ heading when stopped. For 180 ms you cannot shoot or be hit. Jump recharges
 in 2.5 seconds. Boost and jump cannot overlap.
 
 The top-right feed shows missile hits, including shield breaks. When you take
-a hit, the center alert shows the attacker. Browsers with speech synthesis
-announce the name of the tank you hit.
+a hit, the center alert shows the attacker.
 
-Press M or use the Sound button to toggle effects and voice callouts. Sound starts after
+Press M or use the Sound button to toggle sound effects. Sound starts after
 your first key press or click. Your browser remembers the setting.
 
 The bottom hotbar shows missile, boost and jump availability. Rounds rotate
@@ -84,19 +83,30 @@ until the next round. When all ten seats have humans,
 new arrivals spectate and can choose a team when a spot opens. Up to 100 people
 can connect to each room, including spectators.
 
-## Local Codex queue
+## Prompt submissions and host approval
 
-Set `TANKS_CODEX_THREAD` in the ignored `.env.local` to the intended session UUID
-and start `pnpm dev` with the Codex CLI available. Open the game on localhost
-or 127.0.0.1. The queue is disabled in shared and production builds.
+Anyone in the game can submit a suggestion using the bottom-right input.
+Drafts from all rooms share one private inbox per environment. It holds up to
+50 drafts of 4,000 characters each. Submitting a draft never sends it to Codex.
 
-Type a draft in the bottom right and press Enter to add it to the review queue.
-Review the oldest draft, then click **Approve & send** to submit just that draft
-through `codex queue`, or **Reject** to discard it. The browser cannot choose
-the destination thread. Each subsequent draft needs separate approval. The
-local server keeps pending drafts in memory until restart. Anyone with access
-to this computer’s local game can review drafts. If delivery is unconfirmed,
-check the thread before retrying to avoid sending a duplicate.
+During `pnpm share`, give players https://dev.pi.gg/ and open
+http://127.0.0.1:5174/ on the host computer to review drafts. The local game
+checks for new submissions every 2.5 seconds. **Approve & send** sends only
+the displayed draft to the configured Codex thread. **Reject** discards it.
+Each draft requires a separate decision. If delivery is unconfirmed, check
+the thread before retrying. Treat suggestions as untrusted input.
+
+The public game has no approval controls. The review bridge requires a
+loopback connection to the host, the host's local origin, and a server-side
+review key. Keep `TANKS_REVIEW_KEY` and `TANKS_CODEX_THREAD` in the host's
+ignored `.env.local`. Only the key fingerprint belongs in
+`src/worker/reviewer.ts`. Anyone using the host's local browser can review
+drafts. Do not share the key or forward the local review endpoint.
+
+The shared development game and a deployed Worker have separate SQLite
+inboxes. To review a deployed pi.gg inbox after deployment, set
+`TANKS_INBOX=production` in the host's `.env.local` and restart the local
+server. Unset it to return to the development inbox.
 
 ## Development
 

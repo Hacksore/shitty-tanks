@@ -79,7 +79,6 @@ export function setupSound(button: HTMLButtonElement) {
   button.onclick = () => {
     button.blur();
     muted = !muted;
-    if (muted) window.speechSynthesis?.cancel();
     paint();
     try { localStorage.setItem("tanks-muted", String(muted)); } catch { /* Session only. */ }
     unlock();
@@ -92,13 +91,5 @@ export function setupSound(button: HTMLButtonElement) {
     if (event.code === "KeyM") button.click();
     else unlock();
   });
-  function speakHit(name: string, lethal: boolean) {
-    if (muted || document.hidden || !window.speechSynthesis) return;
-    const speech = new SpeechSynthesisUtterance((lethal ? "Eliminated " : "Hit ") + name);
-    speech.rate = 1.25;
-    speech.volume = .7;
-    speechSynthesis.cancel();
-    speechSynthesis.speak(speech);
-  }
-  return { play, speakHit };
+  return play;
 }

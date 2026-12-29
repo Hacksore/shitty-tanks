@@ -4,11 +4,10 @@ import { canFire, type Dodge, heading, type Point, capacity, teamSize, roomPatte
 
 // Audio is optional. Start networking even if the sound module fails to load.
 const soundButton = document.querySelector<HTMLButtonElement>("#sound")!;
-let speakHit: (name: string, lethal: boolean) => void = () => {};
 let play: (effect: Effect, volume?: number, delay?: number) => void = () => {};
 soundButton.disabled = true;
 void import("./sound").then(({ setupSound }) => {
-  ({ play, speakHit } = setupSound(soundButton));
+  play = setupSound(soundButton);
   soundButton.disabled = false;
 }).catch(error => {
   soundButton.textContent = "No audio";
@@ -244,7 +243,6 @@ function updateRoom(update: Update) {
         if (!target) continue;
         const victim = players.get(target)!.player;
         announceHit(event, victim, local!.player);
-        if (actor === local?.player.id && !blocked) speakHit(victim.name, !hp);
         const self = target === local?.player.id;
         if (blocked) {
           play("dodge", self || actor === local?.player.id ? .9 : .25);
