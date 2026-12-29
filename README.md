@@ -13,11 +13,15 @@ Try `?cursor=win`,
 
 ## Box Out
 
-Steer with W, A, S and D. Release to stop. Crash tip-first into a rival to jail them for
-six seconds and score two points. Hit a jailed teammate to rescue them for one
-point. Successful impacts take 1.25 seconds to recharge. A dashed ring marks
-three seconds of protection after release. Volt uses blue squares and Ember
+Steer with W, A, S and D. Release to stop. Crash tip-first into a rival to score
+two points. The rival immediately respawns in open space with three seconds of
+protection, shown by a dashed ring. Successful impacts take 1.25 seconds to
+recharge. Volt uses blue squares and Ember
 uses yellow triangles.
+
+Tap Shift or Space while moving to boost at 4× speed for 200 ms. The bar refills
+in five seconds. Run over a lightning bolt to refill instantly. Each bolt is shared
+by the room and returns after eight seconds. Full bars leave pickups available.
 
 The server moves cursors at 240 arena units per second at 20 Hz. It checks the
 swept tip against each body in a shared 1280 × 800 arena. Display zoom and
@@ -25,7 +29,7 @@ cursor size settings do not change the collision bounds.
 
 Play against the practice target while alone. Invite copies the room link.
 The second player starts a fresh Volt vs Ember match. Teams balance automatically.
-Reach 15 points or lead after 90 seconds to win. Ties stand, and the next round
+Reach 16 points or lead after 90 seconds to win. Ties stand, and the next round
 starts after six seconds. Scores are temporary and reset when the room goes solo.
 
 ## Development

@@ -53,24 +53,27 @@ test("rooms sync, isolate players, enforce capacity and release seats", { timeou
     const held = Math.abs(dx) >= Math.abs(dy) ? horizontal : vertical;
     first.socket.send(held.toString(16));
   }
-  const jailed = waitFor(first.socket, u => {
+  const respawned = waitFor(first.socket, u => {
     if (u.type === "move") {
       const p = u.players.find(p => p.id === driver);
       if (p) steer(p.x, p.y);
     }
-    return u.type === "match" && u.plays?.[0].caught[0] === id && u.match.score[0] === 2;
+    return u.type === "match" && u.plays?.[0].target === id && u.match.score[0] === 2;
   });
   first.socket.send("[4,-1]");
   steer(first.update.players[0].x, first.update.players[0].y);
-  await jailed;
+  await respawned;
   first.socket.send("0");
-  second.socket.send(keys.KeyS.toString(16));
   const third = await join();
   assert.equal(third.update.type, "welcome");
-  const captive = third.update.players.find(p => p.id === id)!;
-  assert.equal(captive.x, victim.x);
-  assert.equal(captive.y, victim.y);
-  assert.ok(captive.jailed);
+  const spawn = third.update.players.find(p => p.id === id)!;
+  assert.notEqual(spawn.x, victim.x);
+  assert.ok(spawn.shield);
+  const moved = waitFor(second.socket, u => u.type === "move" &&
+    u.players.some(p => p.id === id && p.y > spawn.y && p.shield === spawn.shield));
+  second.socket.send(keys.KeyS.toString(16));
+  await moved;
+  second.socket.send("0");
   assert.equal(third.update.match.score[0], 2);
   const other = await join("other");
   assert.equal(other.update.type, "welcome");

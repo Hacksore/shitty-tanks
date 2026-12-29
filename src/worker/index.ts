@@ -1,6 +1,6 @@
 import { DurableObject } from "cloudflare:workers";
-import { advance, collisions, finish, smallerTeam, start } from "./game";
-import { type Play, type Point, capacity, roomPattern, tick, type Player, type Update } from "../protocol";
+import { advance, collect, collisions, finish, smallerTeam, start } from "./game";
+import { pickups, type Play, type Point, shieldTime, capacity, roomPattern, tick, type Player, type Update } from "../protocol";
 
 export default {
   fetch(request, _env, ctx) {
@@ -20,7 +20,8 @@ export default {
 
 export class Room extends DurableObject {
   private players = new Map<WebSocket, Player>();
-  private inputs = new Map<Player, { held: number; until: number; pending: boolean }>();
+  private inputs = new Map<Player, { held: number; until: number; pending: boolean; boost: boolean }>();
+  private returns = pickups.map(() => 0);
   private moving = false;
   private match = start([], 0);
   private timer?: ReturnType<typeof setTimeout>;
@@ -43,6 +44,7 @@ export class Room extends DurableObject {
 
   private restart() {
     const roster = [...this.players.values()];
+    this.returns.fill(0);
     this.match = start(roster, Date.now());
     this.sync();
     this.schedule();
@@ -61,7 +63,7 @@ export class Room extends DurableObject {
 
   private sync(plays?: Play[]) {
     for (const [socket, p] of this.players) socket.serializeAttachment(p);
-    this.broadcast({ type: "match", match: this.match, now: Date.now(),
+    this.broadcast({ type: "match", match: this.match, returns: this.returns, now: Date.now(),
       players: [...this.players.values()], plays });
   }
 
@@ -87,7 +89,7 @@ export class Room extends DurableObject {
     socket.serializeAttachment(player);
     this.players.set(socket, player);
     socket.send(JSON.stringify({
-      type: "welcome", match: this.match, now: Date.now(), id: player.id, players: [...this.players.values()],
+      type: "welcome", match: this.match, returns: this.returns, now: Date.now(), id: player.id, players: [...this.players.values()],
     } satisfies Update));
     this.broadcast({ type: "move", players: [player] }, socket);
     if (this.players.size === 2) this.restart();
@@ -97,9 +99,8 @@ export class Room extends DurableObject {
   webSocketMessage(socket: WebSocket, message: string | ArrayBuffer) {
     const player = this.players.get(socket);
     const now = Date.now();
-    if (!player || typeof message !== "string" || !/^[0-9a-f]$/.test(message) ||
-        (player.jailed ?? 0) > now) return;
-    const held = parseInt(message, 16);
+    if (!player || typeof message !== "string" || !/^!?[0-9a-f]$/.test(message)) return;
+    const held = parseInt(message.slice(-1), 16);
     const input = this.inputs.get(player);
     if (!held) {
       // Even a tap shorter than one simulation tick should move the cursor.
@@ -107,7 +108,8 @@ export class Room extends DurableObject {
       else this.inputs.delete(player);
       return;
     }
-    this.inputs.set(player, { held, until: now + 1000, pending: input?.pending ?? true });
+    this.inputs.set(player, { held, until: now + 1000, pending: input?.pending ?? true,
+      boost: message.startsWith("!") || !!input?.boost });
     if (!this.moving) {
       this.moving = true;
       setTimeout(() => this.step(), tick);
@@ -117,26 +119,29 @@ export class Room extends DurableObject {
   private step() {
     const now = Date.now();
     const previous = new Map<Player, Point>();
+    let collected = false;
     for (const [p, input] of this.inputs) {
       if (input.pending || now < input.until) {
         const from = { x: p.x, y: p.y };
-        if (advance(p, input.held)) previous.set(p, from);
+        const live = this.match.phase !== "over";
+        if (advance(p, input.held, now, live && input.boost)) {
+          previous.set(p, from);
+          if (live && collect(p, from, this.returns, now)) collected = true;
+        }
+        input.boost = false;
         input.pending = false;
       }
       if (now >= input.until) this.inputs.delete(p);
     }
     const plays = collisions(this.match, [...this.players.values()], previous, now);
     if (plays.length) {
-      for (const p of this.inputs.keys()) {
-        if ((p.jailed ?? 0) > now) this.inputs.delete(p);
-      }
       this.sync(plays);
       if (this.match.phase === "over") this.schedule();
     } else if (previous.size) {
       for (const [socket, p] of this.players) {
         if (previous.has(p)) socket.serializeAttachment(p);
       }
-      this.broadcast({ type: "move", players: [...previous.keys()] });
+      this.broadcast({ type: "move", players: [...previous.keys()], returns: collected ? this.returns : undefined });
     }
     this.moving = this.inputs.size > 0;
     if (this.moving) setTimeout(() => this.step(), tick);
@@ -155,8 +160,7 @@ export class Room extends DurableObject {
     if (majority.length * 2 > roster.length + 1) {
       const moved = majority.at(-1)!;
       moved.team = team;
-      delete moved.jailed;
-      moved.shield = Date.now() + 3000;
+      moved.shield = Date.now() + shieldTime;
       this.sync();
     }
   }

@@ -1,4 +1,4 @@
-import { goal, teams, type Match, type Player, type Point, type Team } from "../protocol";
+import { boosting, pickups, rechargeTime, goal, teams, type Match, type Player, type Point, type Team } from "../protocol";
 import { createCursor } from "./cursor";
 
 export const get = (id: string) => document.getElementById(id)!;
@@ -21,12 +21,30 @@ function layer(name: string) {
   return node;
 }
 
-export function explode(p: Point, team: Team, rescue = false) {
+const bolts = pickups.map(({ x, y }) => {
+  const bolt = layer("bolt game");
+  bolt.style.left = x * 100 + "%";
+  bolt.style.top = y * 100 + "%";
+  bolt.setAttribute("aria-hidden", "true");
+  return bolt;
+});
+
+export function paintBoost(me: Player, returns: number[], now: number, over: boolean) {
+  bolts.forEach((bolt, i) => {
+    bolt.hidden = over || returns[i] > now;
+  });
+  const remaining = Math.max(0, (me.refillAt ?? 0) - now);
+  const percent = Math.max(0, 1 - remaining / rechargeTime);
+  get("charge").style.transform = `scaleX(${percent})`;
+  write(get("boostState"), boosting(me, now) ? "BOOST!" :
+    remaining ? Math.floor(percent * 100) + "%" : "READY");
+}
+
+export function explode(p: Point, team: Team) {
   const burst = layer("burst");
   burst.dataset.team = String(team);
   burst.style.left = p.x * 100 + "%";
   burst.style.top = p.y * 100 + "%";
-  if (rescue) burst.classList.add("rescue");
   if (!matchMedia("(prefers-reduced-motion: reduce)").matches) {
     for (let i = 0; i < 22; i++) {
       const spark = document.createElement("i");
@@ -53,12 +71,11 @@ export function avatar(player: Player, size: number, local = false) {
         tag.dataset.team = String(p.team);
         cursor.team(p.team);
       }
-      const jailed = (p.jailed ?? 0) - now;
-      const shield = jailed <= 0 && (p.shield ?? 0) > now;
-      tag.classList.toggle("jailed", jailed > 0);
+      tag.classList.toggle("boosting", boosting(p, now));
+      const shield = (p.shield ?? 0) > now;
       tag.classList.toggle("shield", shield);
       const name = p.id === "bot" ? "BOT" : (local ? "YOU " : "") + "#" + p.id;
-      const label = name + (jailed > 0 ? " · " + Math.ceil(jailed / 1000) + "s" : shield ? " ◇" : "");
+      const label = name + (shield ? " ◇" : "");
       if (tag.dataset.label !== label) tag.dataset.label = label;
     },
     remove() {
@@ -73,7 +90,6 @@ export function scoreboard(match: Match, me: Player, now: number, ready: number)
   const secs = Math.max(0, Math.ceil((ends - now) / 1000));
   const solo = phase === "practice";
   const over = phase === "over";
-  const jailed = Math.ceil(((me.jailed ?? 0) - now) / 1000);
   const winner = score[0] === score[1] ? "Draw" : teams[score[0] > score[1] ? 0 : 1] + " wins";
   write(get("clock"), solo ? "SOLO" : Math.floor(secs / 60) + ":" + String(secs % 60).padStart(2, "0"));
   write(get("mode"), solo ? "Practice" : over ? "Rematch" : "First to " + goal);
@@ -82,8 +98,8 @@ export function scoreboard(match: Match, me: Player, now: number, ready: number)
   write(get("identity"), teams[me.team] + "  /  #" + me.id);
   if (get("identity").dataset.team !== String(me.team)) get("identity").dataset.team = String(me.team);
   write(get("banner"), over ? winner + " · New round in " + secs : "");
-  write(get("hint"), over ? "Round complete" : jailed > 0 ? "Jailed · " + jailed + "s" :
+  write(get("hint"), over ? "Round complete" :
     ready > now ? "Reloading · " + ((ready - now) / 1000).toFixed(1) + "s" :
     (me.shield ?? 0) > now ? "Shield active" : solo ? "WASD · Ram the bot tip-first" : "WASD · Ram rivals tip-first");
-  write(get("rules"), solo ? "Invite a rival to start a match" : "Ram rivals +2   /   Touch jailed allies +1");
+  write(get("rules"), solo ? "Invite a rival to start a match" : "+2 per hit · Instant respawns");
 }

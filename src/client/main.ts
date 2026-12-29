@@ -1,5 +1,5 @@
-import { avatar, explode, get, log, scoreboard, write } from "./arena";
-import { impact, heading, capacity, cooldown, jailTime, roomPattern, tick, type Match, type Player, keys, type Update } from "../protocol";
+import { avatar, explode, paintBoost, get, log, scoreboard, write } from "./arena";
+import { impact, heading, capacity, cooldown, respawn, roomPattern, tick, type Match, type Player, keys, type Update } from "../protocol";
 
 const params = new URLSearchParams(location.search);
 const room = params.get("room")?.toLowerCase() ?? "main";
@@ -14,11 +14,14 @@ badge.querySelector("span")!.textContent = "#" + room;
 const players = new Map<string, ReturnType<typeof avatar>>();
 let local: ReturnType<typeof avatar> | undefined;
 let bot: typeof local;
+let botOrigin = { x: .5, y: .5, time: 0 };
 let socket: WebSocket | undefined;
 let match: Match;
 let offset = 0;
 const time = () => Date.now() + offset;
 let held = 0;
+const boostKeys = new Set<string>();
+let returns: number[] = [];
 let ready = 0;
 let retry = 500;
 let timer: number | undefined;
@@ -37,6 +40,7 @@ function reset() {
   bot?.remove();
   bot = local = undefined;
   held = 0;
+  boostKeys.clear();
   ready = 0;
   root.classList.remove("connected");
   badge.classList.remove("live");
@@ -50,6 +54,7 @@ function updateRoom(update: Update) {
     status.value = "Full · retrying…";
     return;
   } else {
+    if (update.returns) returns = update.returns;
     if (update.type !== "move") {
       offset = update.now - Date.now();
       if (update.type === "welcome" || match.phase !== update.match.phase) {
@@ -66,22 +71,26 @@ function updateRoom(update: Update) {
         players.set(p.id, view);
         if (self || update.type !== "welcome") log("Cursor #" + p.id + " joined");
       }
-      const jailed = (p.jailed ?? 0) > time();
+      const relocated = update.type === "match" && update.plays?.some(play => play.target === p.id);
       if (self) {
         local = view;
 
         if (bot && match.phase === "practice" && ready <= time() &&
             (bot.player.shield ?? 0) <= time() && impact(view.player, p, bot.player) !== Infinity) {
           ready = time() + cooldown;
-          bot.player.jailed = time() + jailTime;
-          bot.player.shield = bot.player.jailed + 3000;
           match.score[p.team] += 2;
           explode(bot.player, p.team);
-          flash("+2 · Bot jailed!");
+          respawn(bot.player, [p, bot.player], time());
+          botOrigin = { x: bot.player.x, y: bot.player.y, time: time() };
+          bot.move(bot.player, true);
+          flash("+2 · Direct hit!");
         }
       }
+      if (self && update.type === "move" && (view.player.refillAt ?? 0) > time() && !p.refillAt) {
+        flash("Boost refilled!");
+      }
       view.player = p;
-      view.move(p, jailed);
+      view.move(p, relocated);
     }
     if (update.type === "welcome") {
       retry = 500;
@@ -89,19 +98,19 @@ function updateRoom(update: Update) {
       root.classList.add("connected");
     }
     if (match.phase === "practice" && local && !bot) {
+      botOrigin = { x: .5, y: .5, time: time() };
       bot = avatar({ id: "bot", windows: true, team: local.player.team === 0 ? 1 : 0, x: .6, y: .5 }, size);
     } else if (match.phase !== "practice") {
       bot?.remove();
       bot = undefined;
     }
     if (update.type === "match") {
-      for (const { actor, caught, saved } of update.plays ?? []) {
+      for (const { actor, target, hit } of update.plays ?? []) {
         const team = players.get(actor)!.player.team;
-        const target = caught[0] ?? saved[0];
-        explode(players.get(target)!.player, team, !!saved.length);
-        log(`#${actor} ${caught.length ? "jailed" : "freed"} #${target}`, team);
-        if (actor === local?.player.id) flash(caught.length ? "+2 · Direct hit!" : "+1 · Jailbreak!");
-        else if (target === local?.player.id) flash((caught.length ? "Hit by #" : "Freed by #") + actor);
+        explode(hit, team);
+        log(`#${actor} hit #${target} · +2`, team);
+        if (actor === local?.player.id) flash("+2 · Direct hit!");
+        else if (target === local?.player.id) flash(`Hit by #${actor} · Respawned`);
       }
     }
   }
@@ -131,23 +140,36 @@ function connect() {
   };
 }
 
-function sendKeys() {
-  if (socket?.readyState === WebSocket.OPEN && local) socket.send(held.toString(16));
+function sendKeys(boost = false) {
+  if (socket?.readyState === WebSocket.OPEN && local) {
+    socket.send((boost ? "!" : "") + held.toString(16));
+  }
 }
 
 function steer(event: KeyboardEvent) {
-  if (!Object.hasOwn(keys, event.code)) return;
   const down = event.type === "keydown";
-  if (down && (event.ctrlKey || event.metaKey || event.altKey || event.repeat)) return;
+  if (down && (event.ctrlKey || event.metaKey || event.altKey)) return;
+  if (event.code === "Space" || event.code === "ShiftLeft" || event.code === "ShiftRight") {
+    if (event.code === "Space") event.preventDefault();
+    if (!down) boostKeys.delete(event.code);
+    else if (!event.repeat) {
+      boostKeys.add(event.code);
+      if (held) sendKeys(true);
+    }
+    return;
+  }
+  if (event.repeat || !Object.hasOwn(keys, event.code)) return;
   const bit = keys[event.code as keyof typeof keys];
   const next = down ? held | bit : held & ~bit;
   if (next === held) return;
+  const boost = !held && boostKeys.size > 0;
   held = next;
-  sendKeys();
+  sendKeys(boost);
 }
 
 function release() {
   held = 0;
+  boostKeys.clear();
   sendKeys();
 }
 
@@ -163,14 +185,18 @@ window.setInterval(() => {
   for (const view of players.values()) view.paint(now);
   if (bot) {
     const p = bot.player;
-    if ((p.jailed ?? 0) <= now) {
-      const next = { x: .5 + .2 * Math.sin(now / 3900), y: .5 + .14 * Math.sin(now / 2600) };
-      p.heading = heading(p, next);
-      Object.assign(p, next);
-      bot.move(p);
-    }
+    const elapsed = now - botOrigin.time;
+    const drift = Math.exp(-elapsed / 5000);
+    const next = {
+      x: .5 + (botOrigin.x - .5) * drift + .2 * Math.sin(elapsed / 3900),
+      y: .5 + (botOrigin.y - .5) * drift + .14 * Math.sin(elapsed / 2600),
+    };
+    p.heading = heading(p, next);
+    Object.assign(p, next);
+    bot.move(p);
     bot.paint(now);
   }
+  paintBoost(local.player, returns, now, match.phase === "over");
   scoreboard(match, local.player, now, bot ? ready : local.player.ready ?? 0);
 }, tick);
 

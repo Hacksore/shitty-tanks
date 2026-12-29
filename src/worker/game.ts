@@ -1,17 +1,40 @@
-import { arenaWidth, arenaHeight, heading, keys, speed, tick, impact, cooldown, goal, jailTime, roundTime, type Point, type Match, type Player, type Play, type Team } from "../protocol.ts";
+import { boosting, burstTime, rechargeTime, pickups, pickupTime, arenaWidth, arenaHeight, heading, keys, speed, tick, impact, cooldown, goal, respawn, roundTime, type Point, type Match, type Player, type Play, type Team } from "../protocol.ts";
 
-export function advance(p: Player, held: number) {
+export function advance(p: Player, held: number, now = Date.now(), boost = false) {
   const dx = Number(!!(held & keys.KeyD)) - Number(!!(held & keys.KeyA));
   const dy = Number(!!(held & keys.KeyS)) - Number(!!(held & keys.KeyW));
   if (!dx && !dy) return false;
-  const step = speed * tick / 1000 / Math.hypot(dx, dy);
+  const activate = boost && (p.refillAt ?? 0) <= now && !boosting(p, now);
+  const multiplier = activate || boosting(p, now) ? 4 : 1;
+  const step = speed * multiplier * tick / 1000 / Math.hypot(dx, dy);
   const x = Math.min(1, Math.max(0, p.x + dx * step / arenaWidth));
   const y = Math.min(1, Math.max(0, p.y + dy * step / arenaHeight));
   if (x === p.x && y === p.y) return false;
+  if (activate) {
+    p.burstUntil = now + burstTime;
+    p.refillAt = now + rechargeTime;
+  }
   p.heading = heading(p, { x, y });
   p.x = x;
   p.y = y;
   return true;
+}
+
+// Check the entire movement segment so a burst cannot skip over a pickup.
+export function collect(p: Player, from: Point, returns: number[], now: number) {
+  if ((p.refillAt ?? 0) <= now) return false;
+  const dx = (p.x - from.x) * arenaWidth, dy = (p.y - from.y) * arenaHeight;
+  const length2 = dx * dx + dy * dy;
+  for (const [i, pickup] of pickups.entries()) {
+    if (returns[i] > now) continue;
+    const x = (pickup.x - from.x) * arenaWidth, y = (pickup.y - from.y) * arenaHeight;
+    const t = length2 ? Math.max(0, Math.min(1, (x * dx + y * dy) / length2)) : 0;
+    if (Math.hypot(x - t * dx, y - t * dy) > 22) continue;
+    returns[i] = now + pickupTime;
+    delete p.refillAt;
+    return true;
+  }
+  return false;
 }
 
 export function smallerTeam(players: Player[]): Team {
@@ -20,7 +43,8 @@ export function smallerTeam(players: Player[]): Team {
 
 export function start(players: Player[], now: number): Match {
   for (const p of players) {
-    delete p.jailed;
+    delete p.refillAt;
+    delete p.burstUntil;
     delete p.shield;
     delete p.ready;
   }
@@ -33,7 +57,8 @@ export function finish(match: Match, players: Player[], now: number) {
   match.phase = "over";
   match.ends = now + 6000;
   for (const p of players) {
-    delete p.jailed;
+    delete p.refillAt;
+    delete p.burstUntil;
     delete p.shield;
   }
 }
@@ -43,32 +68,23 @@ export function collisions(match: Match, players: Player[], previous: Map<Player
   if (match.phase !== "live" || now >= match.ends) return plays;
   const contacts: { actor: Player; target: Player; at: number }[] = [];
   for (const [actor, from] of previous) {
-    if ((actor.ready ?? 0) > now || (actor.jailed ?? 0) > now) continue;
+    if ((actor.ready ?? 0) > now) continue;
     for (const target of players) {
-      if (target === actor) continue;
-      const ally = actor.team === target.team;
-      if (ally !== ((target.jailed ?? 0) > now) || (!ally && (target.shield ?? 0) > now)) continue;
+      if (actor.team === target.team || (target.shield ?? 0) > now) continue;
       const at = impact(from, actor, target, previous.get(target));
       if (at !== Infinity) contacts.push({ actor, target, at });
     }
   }
-  // Resolve the earliest hit first so a jailed cursor cannot counterattack.
+  // Contacts from the old position no longer apply after a respawn.
+  const relocated = new Set<Player>();
   contacts.sort((a, b) => a.at - b.at);
   for (const { actor, target } of contacts) {
-    if ((actor.jailed ?? 0) > now || (actor.ready ?? 0) > now) continue;
-    const rescue = actor.team === target.team;
-    if (rescue) {
-      if ((target.jailed ?? 0) <= now) continue;
-      delete target.jailed;
-      target.shield = now + 3000;
-    } else {
-      if ((target.shield ?? 0) > now || (target.jailed ?? 0) > now) continue;
-      target.jailed = now + jailTime;
-      target.shield = target.jailed + 3000;
-    }
+    if (relocated.has(actor) || relocated.has(target) || (actor.ready ?? 0) > now) continue;
+    plays.push({ actor: actor.id, target: target.id, hit: { x: target.x, y: target.y } });
+    respawn(target, players, now);
+    relocated.add(target);
     actor.ready = now + cooldown;
-    plays.push({ actor: actor.id, caught: rescue ? [] : [target.id], saved: rescue ? [target.id] : [] });
-    match.score[actor.team] += rescue ? 1 : 2;
+    match.score[actor.team] += 2;
     if (match.score[actor.team] >= goal) {
       finish(match, players, now);
       break;

@@ -43,7 +43,18 @@
   section b { font: bold 30px system-ui; }
   #clock { font-size: 21px; }
   #mode, #rules { color: var(--dim); }
-  footer { bottom: 23px; }
+  footer { bottom: 10px; }
+  #boost { display: flex; gap: 9px; align-items: center; justify-content: center;
+    margin-top: 7px; font-size: 11px; color: #a5ffd0; }
+  #boostState { width: 6ch; text-align: left; }
+  #meter { width: 104px; height: 7px; background: #25353b; border-radius: 4px; overflow: hidden; }
+  #charge { height: 100%; background: #75ffc0; transform-origin: left; }
+  .bolt { position: fixed; transform: translate(-50%, -50%) rotate(45deg); height: 28px; width: 28px;
+    border: 1px solid #85ffc4; border-radius: 7px; background: #10352c; box-shadow: 0 0 18px #75ffc048; }
+  .bolt::after { content: ""; position: absolute; inset: 3px 6px; background: #a5ffd0;
+    transform: rotate(-45deg); clip-path: polygon(60% 0, 100% 0, 63% 41%, 100% 41%, 18% 100%, 38% 56%, 0 56%); }
+  .tag.boosting::after { color: #081610; background: #a5ffd0; box-shadow: 0 0 16px #75ffc0; }
+  .tag.boosting + svg { filter: drop-shadow(0 0 6px #75ffc0) drop-shadow(0 0 12px currentColor); }
   #hint { font: 650 16px system-ui; margin-bottom: 6px; }
   #feed { bottom: 18px; left: 24px; color: var(--dim); line-height: 1.65; max-width: 26vw; }
   #feed div { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -56,11 +67,8 @@
   .tag.self::after { border: 1px solid currentColor; }
   .tag.flip::after { left: auto; right: 14px; }
   .tag.up::after { top: -30px; }
-  .tag.jailed::before, .tag.shield::before { content: ""; position: absolute; inset: -24px; border: 2px solid;
-    background: repeating-linear-gradient(90deg, transparent 0 7px, currentColor 7px 9px); opacity: .65; }
-  .tag.shield::before { background: none; border-radius: 50%; border-style: dashed; }
-  .tag.jailed::after { top: 30px; }
-  .tag.jailed.up::after { top: -48px; }
+  .tag.shield::before { content: ""; position: absolute; inset: -24px; border: 2px dashed;
+    border-radius: 50%; opacity: .65; }
   .burst { position: fixed; z-index: 6; pointer-events: none; }
   .burst::before, .burst::after { content: ""; position: absolute; inset: -25px;
     border-radius: 50%; animation: blast .62s ease-out both; }
@@ -70,8 +78,7 @@
   .burst i { position: absolute; left: -10px; top: -2px; width: 20px; height: 4px; border-radius: 4px;
     background: currentColor; box-shadow: 0 0 8px currentColor; animation: spark .6s ease-out both; }
   .burst i:nth-child(3n) { background: white; height: 2px; animation-duration: .45s; }
-  .burst:not(.rescue) i:nth-child(even) { color: #ff9845; }
-  .burst.rescue::before { background: radial-gradient(white, currentColor 30%, transparent 70%); filter: none; }
+  .burst i:nth-child(even) { color: #ff9845; }
   @keyframes blast { from { transform: scale(.2); } to { transform: scale(4); opacity: 0; } }
   @keyframes spark {
     from { transform: rotate(var(--angle)) translateX(12px); }
@@ -103,7 +110,9 @@
 <div id="feed" role="log" aria-label="Cursor activity"></div>
 <div class="game" id="banner"></div>
 <div class="game" id="notice" role="status"></div>
-<footer class="game"><div id="hint"></div><div id="rules"></div></footer>
+<footer class="game"><div id="hint"></div><div id="rules"></div>
+  <div id="boost">SHIFT / SPACE · BOOST <div id="meter"><div id="charge"></div></div><b id="boostState"></b></div>
+</footer>
 <template>
 <svg width="24" height="24" viewBox="0 0 24 24" aria-hidden="true">
   <image class="mac" href="/mac-arrow.png" x="3" y="0" width="28" height="40"/>
