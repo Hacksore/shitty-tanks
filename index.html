@@ -3,6 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="/mac-arrow.png">
 <title>Box Out · Mouse Troll</title>
 <style>
   :root { --volt: #59baff; --ember: #ffe16b; --dim: #abb6c8; color: #f2f6ff;
@@ -23,6 +24,9 @@
   svg { overflow: visible; position: fixed; top: 0; left: 0; pointer-events: none;
     filter: drop-shadow(0 0 3px currentColor); z-index: 2; }
   .local { z-index: 4; }
+  .boost-echo { z-index: 0; filter: drop-shadow(0 0 2px currentColor) drop-shadow(0 0 5px currentColor); }
+  .boost-echo .win { fill: currentColor; stroke: currentColor; }
+  .boost-echo .mac { filter: brightness(2); }
   header, aside, section, footer, #feed, #banner, #notice { position: fixed; }
   header { top: 19px; left: 24px; }
   strong { display: block; font: italic 1000 23px/1 system-ui; letter-spacing: -1.5px; }
@@ -34,6 +38,9 @@
   aside.live::before { content: "● "; color: white; }
   button { display: block; margin: 6px 0 0 auto; pointer-events: auto; cursor: pointer;
     background: #151c27; border: 1px solid #384354; color: white; border-radius: 6px; font: inherit; padding: 5px 10px; }
+  aside button { display: inline-block; margin-left: 5px; }
+  #sound { min-width: 9em; }
+  #sound[aria-pressed="true"] { color: #a5ffd0; }
   button:disabled { opacity: .55; cursor: default; }
   button:hover { border-color: var(--volt); }
   section, footer, #banner, #notice { left: 50%; transform: translateX(-50%); text-align: center; white-space: nowrap; }
@@ -141,7 +148,7 @@
 </head>
 <body>
 <header><strong>BOX<b>OUT</b></strong><span id="identity"></span></header>
-<aside><span></span> · <output>Connecting…</output><button id="invite">Invite ↗</button></aside>
+<aside><span></span> · <output>Connecting…</output><div><button id="sound" aria-label="Game sound" aria-keyshortcuts="M" title="Toggle sound (M)">Sound on</button><button id="invite">Invite ↗</button></div></aside>
 <section class="game" aria-label="Scoreboard">
   <span data-team="0"><em>VOLT</em> <b id="volt">0</b></span>
   <div><div id="clock"></div><small id="mode"></small></div>

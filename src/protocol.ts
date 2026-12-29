@@ -1,7 +1,7 @@
 export const capacity = 100;
 export const tick = 50;
 export const keys = { KeyW: 1, KeyK: 1, KeyA: 2, KeyH: 2, KeyS: 4, KeyJ: 4, KeyD: 8, KeyL: 8 } as const;
-export const speed = 240;
+export const speed = 120;
 export const cursorScale = 2.5;
 export const burstTime = 200;
 export const clashCooldown = 350;

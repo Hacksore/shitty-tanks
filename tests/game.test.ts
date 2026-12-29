@@ -109,8 +109,8 @@ test("Vim keys map to the same movement bits as WASD", () => {
 
 test("boost wins mutual hits regardless of cursor style or roster order", () => {
   for (const reverse of [true, false]) {
-    const a = player("a", 0, .5 - 40 / arenaWidth);
-    const b = player("b", 1, .5 + 40 / arenaWidth);
+    const a = player("a", 0, .5 - 34 / arenaWidth);
+    const b = player("b", 1, .5 + 34 / arenaWidth);
     b.windows = true;
     const roster = reverse ? [b, a] : [a, b];
     const match = start(roster, 0);
@@ -125,7 +125,7 @@ test("boost wins mutual hits regardless of cursor style or roster order", () => 
 });
 
 test("matched charges bounce both players out of reach and interrupt boost", () => {
-  const a = player("a", 0, .46), b = player("b", 1, .54);
+  const a = player("a", 0, .47), b = player("b", 1, .53);
   b.windows = true;
   const roster = [a, b];
   const match = start(roster, 0);
@@ -134,7 +134,7 @@ test("matched charges bounce both players out of reach and interrupt boost", () 
   advance(b, keys.KeyA, 100, true);
   assert.ok(collisions(match, roster, previous, 100)[0].clash);
   assert.deepEqual(match.alive, [1, 1]);
-  assert.ok(a.x < .46 && b.x > .54);
+  assert.ok(a.x < .47 && b.x > .53);
   for (const p of roster) {
     assert.equal(p.ready, 450);
     assert.equal(p.burstUntil, undefined);
@@ -193,7 +193,7 @@ test("lane walls stop a burst, block a full sidestep and allow sliding", () => {
 });
 
 test("a direct approach beats a glancing tip hit at equal movement speed", () => {
-  const a = player("a", 0), b = player("b", 1, .5 + 55 / arenaWidth);
+  const a = player("a", 0), b = player("b", 1, .5 + 52 / arenaWidth);
   const roster = [a, b];
   const match = start(roster, 0);
   const previous = new Map([[a, { ...a }], [b, { ...b }]]);

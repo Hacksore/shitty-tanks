@@ -1,5 +1,18 @@
+import type { Effect } from "./sound";
 import { avatar, explode, paintHotbar, get, log, scoreboard, write } from "./arena";
 import { type Dodge, cursorScale, capacity, teamSize, roomPattern, tick, type Match, type Player, keys, teams, type Update } from "../protocol";
+
+// Audio is optional. Start networking even if the sound module fails to load.
+const soundButton = document.querySelector<HTMLButtonElement>("#sound")!;
+let play: (effect: Effect, volume?: number, delay?: number) => void = () => {};
+soundButton.disabled = true;
+void import("./sound").then(({ setupSound }) => {
+  play = setupSound(soundButton);
+  soundButton.disabled = false;
+}).catch(error => {
+  soundButton.textContent = "No audio";
+  console.warn("Game sound unavailable", error);
+});
 
 const params = new URLSearchParams(location.search);
 const room = params.get("room")?.toLowerCase() ?? "main";
@@ -98,6 +111,12 @@ function updateRoom(update: Update) {
     const newRound = update.type === "welcome" || (update.type === "match" && match.phase !== "live" && update.match.phase === "live");
     if (update.type !== "move") {
       offset = update.now - Date.now();
+      if (update.type === "match" && match.phase !== update.match.phase) {
+        const [volt, ember] = update.match.alive;
+        if (newRound) play("start");
+        else if (volt === ember || local?.player.spectating) play("draw", .8, .22);
+        else play(local?.player.team === (volt > ember ? 0 : 1) ? "win" : "loss", .85, .22);
+      }
       match = update.match;
       if (newRound && match.phase === "live") flash("3v3 · Last team standing");
       const ids = new Set(update.players.map(p => p.id));
@@ -124,8 +143,15 @@ function updateRoom(update: Update) {
         local = view;
         if (p.dead || match.phase === "over") release();
       }
-      if (self && update.type === "move" && (view.player.refillAt ?? 0) > time() && !p.refillAt) {
-        flash("Boost refilled!");
+      if (!relocated && !p.spectating && match.phase === "live") {
+        const before = view.player;
+        const burstStarted = p.burstUntil && p.burstUntil !== before.burstUntil;
+        if (burstStarted) play("boost", self ? 1 : .21);
+        if (p.dodgeUntil && p.dodgeUntil !== before.dodgeUntil) play("dodge", self ? 1 : .24);
+        if (self && !p.refillAt && ((before.refillAt ?? 0) > update.now || burstStarted)) {
+          flash("Boost refilled!");
+          play("refill", .85, .05);
+        }
       }
       view.player = p;
       view.move(p, relocated, update.now);
@@ -138,10 +164,13 @@ function updateRoom(update: Update) {
     if (update.type === "match") {
       for (const { actor, target, hit, clash, duel } of update.plays ?? []) {
         const { team, name } = players.get(actor)!.player;
+        const involved = actor === local?.player.id || target === local?.player.id;
         if (clash) {
-          if (actor === local?.player.id || target === local?.player.id) flash("Clash · Even speed!");
+          play("clash", involved ? 1 : .4);
+          if (involved) flash("Clash · Even speed!");
           continue;
         }
+        play(target === local?.player.id ? "down" : "hit", involved ? 1 : .45);
         explode(hit, team);
         log(`${name} eliminated ${players.get(target)!.player.name}`, team);
         if (actor === local?.player.id) flash(duel ? "Charge won!" : "Direct hit!");

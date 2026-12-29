@@ -40,11 +40,14 @@ heading when stopped). You move 104 units sideways and can neither hit nor be
 hit for 180 ms. Dodge recharges in 2.5 seconds. You cannot dodge during a
 boost or boost during a dodge.
 
+Press M or use the Sound button to toggle 8-bit effects. Sound starts after
+your first key press or click. Your browser remembers the setting.
+
 The bottom hotbar shows ram, boost and dodge availability. Striped walls divide
 the three lanes. Move diagonally into a wall to slide along it. Boosts and
 sidesteps cannot cross walls, so leave room to dodge before committing.
 
-The server moves cursors at 240 arena units per second at 20 Hz. It checks the
+The server moves cursors at 120 arena units per second at 20 Hz. It checks the
 swept tip against each body in a shared 1280 × 800 arena. Display zoom and
 cursor size settings do not change the collision bounds.
 

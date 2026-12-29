@@ -1,4 +1,4 @@
-import { arenaHeight, arenaWidth, tick, type Player, type Point } from "../protocol.ts";
+import { arenaHeight, arenaWidth, boosting, tick, type Player, type Point } from "../protocol.ts";
 
 type Pose = Point & { angle: number };
 type Sample = Pose & { at: number };
@@ -62,6 +62,31 @@ export function createCursor(windows: boolean, size: number, local: boolean, tag
 
   const tipAngle = windows ? Math.atan2(-10, -4) : Math.atan2(-8.2, -3);
   const path = motion();
+  const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
+  const trail = new Set<SVGSVGElement>();
+  let trailUntil = 0;
+  let lastEcho: Point | undefined;
+  function clearTrail() {
+    trailUntil = 0;
+    lastEcho = undefined;
+    for (const echo of trail) echo.remove();
+    trail.clear();
+  }
+
+  // Sample the displayed path so afterimages follow interpolated turns and wall slides.
+  function leaveEcho(x: number, y: number) {
+    if (lastEcho && Math.hypot(x - lastEcho.x, y - lastEcho.y) < 4 * size) return;
+    lastEcho = { x, y };
+    const echo = cursor.cloneNode(true) as SVGSVGElement;
+    echo.classList.remove("local");
+    echo.classList.add("boost-echo");
+    trail.add(echo);
+    document.body.append(echo);
+    echo.animate([{ opacity: .48 }, { opacity: 0 }], { duration: 190, fill: "forwards" }).onfinish = () => {
+      echo.remove();
+      trail.delete(echo);
+    };
+  }
   let frame = 0;
   function draw(now: number) {
     const { x, y, angle } = path.sample(now);
@@ -69,6 +94,7 @@ export function createCursor(windows: boolean, size: number, local: boolean, tag
     tag.style.setProperty("--x", x + "px");
     tag.classList.toggle("below", y < 28 + size * 13);
     cursor.style.transform = `translate3d(${x - 12}px,${y - 12}px,0) rotate(${angle}rad) scale(${size})`;
+    if (now < trailUntil && !reducedMotion.matches) leaveEcho(x, y);
     frame = path.pending() ? requestAnimationFrame(draw) : 0;
   }
 
@@ -80,6 +106,7 @@ export function createCursor(windows: boolean, size: number, local: boolean, tag
         cancelAnimationFrame(frame);
         frame = 0;
         path.clear();
+        clearTrail();
       }
       if (tag.hidden) return;
       const angle = p.heading === undefined ? 0 : Math.atan2(
@@ -87,6 +114,12 @@ export function createCursor(windows: boolean, size: number, local: boolean, tag
         Math.cos(p.heading) * innerWidth / arenaWidth
       ) - tipAngle;
       const now = performance.now();
+      if (serverTime && boosting(p, serverTime)) {
+        if (now >= trailUntil) lastEcho = undefined;
+        trailUntil = now + p.burstUntil! - serverTime;
+      } else {
+        trailUntil = 0;
+      }
       path.push({ x: p.x * innerWidth, y: p.y * innerHeight, angle }, now, serverTime, !!p.bot, snap);
       if (!frame) draw(now);
     },
@@ -95,6 +128,7 @@ export function createCursor(windows: boolean, size: number, local: boolean, tag
     },
     remove() {
       cancelAnimationFrame(frame);
+      clearTrail();
       cursor.remove();
     },
   };
