@@ -2,7 +2,7 @@ export { PromptInbox } from "./inbox";
 import { randomName } from "./names";
 import { DurableObject } from "cloudflare:workers";
 import { generateMap, statsFor, PowerUps, advance, collect, simulate, fire, reload, advanceBot, finish, smallerTeam, start } from "./game";
-import { spawnRows, maps, canFire, magazineSize, maxHp, type Missile, boosting, type Dodge, teamSize, roundTime, type Team, pickups, type Play, type Point, capacity, roomPattern, tick, type Player, type Update } from "../protocol";
+import { arenaWidth, spawnInset, spawnRows, maps, canFire, magazineSize, maxHp, type Missile, boosting, type Dodge, teamSize, roundTime, type Team, pickups, type Play, type Point, capacity, roomPattern, tick, type Player, type Update } from "../protocol";
 
 export default {
   fetch(request, _env, ctx) {
@@ -91,7 +91,7 @@ export class Room extends DurableObject {
         this.replaceWithBot({ team, id: "", name: "", hp: maxHp, ammo: magazineSize, x: 0, y: 0 });
       }
       this.roster().filter(p => p.team === team).forEach((p, index) => {
-        p.x = team ? .86 : .14;
+        p.x = (team ? arenaWidth - spawnInset : spawnInset) / arenaWidth;
         p.y = spawnRows[index];
         p.heading = team ? Math.PI : 0;
       });

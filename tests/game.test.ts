@@ -224,13 +224,13 @@ test("shields block exactly one missile, never stack and reset on rematch", () =
   assert.ok(!tank.shield);
 });
 
-test("three shots force a two-second reload, including while holding fire", () => {
+test("three shots force a 1.8-second reload, including while holding fire", () => {
   const p = player("a", 0);
   for (let i = 0; i < 3; i++) {
     assert.ok(fire(p, i, i * cooldown));
     assert.equal(ammoAt(p, i * cooldown), 2 - i);
   }
-  const ready = 2 * cooldown + 2000;
+  const ready = 2 * cooldown + 1800;
   assert.equal(p.reloadUntil, ready);
   assert.equal(reload(p, ready - 1), false);
   assert.equal(fire(p, 4, ready - 1), undefined);

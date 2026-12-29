@@ -25,9 +25,12 @@ The team buttons show human seats taken.
 Steer with WASD, the arrow keys or Vim keys (H left, J down, K up, L right). Release to stop normal movement.
 Aim with the mouse and fire with **left click, Space or X**. Each tank holds three missiles.
 Shots are spaced 600 ms apart. An empty magazine reloads automatically
-in two seconds. Press **R** to reload early. The fire panel shows remaining
+in 1.8 seconds. Press **R** to reload early. The fire panel shows remaining
 shots and the reload countdown. Everyone can see a countdown beside a
 reloading tank’s name. Holding fire resumes shooting after reload.
+
+Each team starts behind five indestructible barriers in its own base. Drive
+up or down to reach a gap before advancing or shooting across the arena.
 
 Each tank starts with 3 HP. Missiles deal 1 damage, pass through
 allies and stop at walls. Destroy all enemy tanks to win. At 90 seconds the

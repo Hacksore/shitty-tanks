@@ -1,7 +1,7 @@
 export const capacity = 100;
 export const tick = 50;
 export const keys = { ArrowUp: 1, ArrowLeft: 2, ArrowDown: 4, ArrowRight: 8, KeyW: 1, KeyK: 1, KeyA: 2, KeyH: 2, KeyS: 4, KeyJ: 4, KeyD: 8, KeyL: 8 } as const;
-export const speed = 120;
+export const speed = 132;
 export const maxHp = 3;
 export const tankRadius = 20;
 export const burstTime = 200;
@@ -25,7 +25,7 @@ export const roundTime = 90_000;
 export const teamSize = 5;
 export const cooldown = 600;
 export const magazineSize = 3;
-export const reloadTime = 2000;
+export const reloadTime = 1800;
 export const teams = ["Volt", "Ember"] as const;
 export type Team = 0 | 1;
 export type Point = { x: number; y: number };
@@ -69,11 +69,12 @@ export const maps = [
   { name: "Neon Circuit", theme: "neon", pairs: 6 },
 ];
 export type Block = Point & {
-  width: number; height: number; kind: "crate" | "reinforced" | "stone"; hp: number | null;
+  width: number; height: number; kind: "crate" | "reinforced" | "stone" | "bastion"; hp: number | null;
 };
 export type Battlefield = { index: number; walls: Block[] };
-export const durability = { crate: 3, reinforced: 5, stone: null };
-export const spawnRows = [.5, .275, .725, .105, .895];
+export const durability = { crate: 3, reinforced: 5, stone: null, bastion: null };
+export const spawnInset = 104;
+export const spawnRows = [.5, .31, .69, .12, .88];
 
 function expanded(blocks: Block[], padding: number) {
   return blocks.map(block => ({

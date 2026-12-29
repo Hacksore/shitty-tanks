@@ -2,7 +2,7 @@
   "name": "mouse-troll",
   "private": true,
   "type": "module",
-  "packageManager": "pnpm@12.5.1",
+  "packageManager": "pnpm@12.10.0",
   "devDependencies": {
     "@cloudflare/vite-plugin": "^2.2.3",
     "@types/node": "^24.19.5",

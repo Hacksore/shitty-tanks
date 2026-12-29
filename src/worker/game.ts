@@ -1,10 +1,16 @@
-import { geometry, spawnRows, durability, type Battlefield, type Block, ammoAt, canFire, magazineSize, reloadTime, maps, obstruction, maxHp, tankRadius, type Missile, type Pack, dodging, dodgeCooldown, dodgeTime, type Dodge, boosting, burstTime, rechargeTime, pickups, pickupTime, arenaWidth, arenaHeight, heading, keys, speed, tick, cooldown, roundTime, type Point, type Match, type Player, type Play, type Team } from "../protocol.ts";
+import { geometry, spawnInset, spawnRows, durability, type Battlefield, type Block, ammoAt, canFire, magazineSize, reloadTime, maps, obstruction, maxHp, tankRadius, type Missile, type Pack, dodging, dodgeCooldown, dodgeTime, type Dodge, boosting, burstTime, rechargeTime, pickups, pickupTime, arenaWidth, arenaHeight, heading, keys, speed, tick, cooldown, roundTime, type Point, type Match, type Player, type Play, type Team } from "../protocol.ts";
 
 const empty: Battlefield = { index: 0, walls: [] };
 
 // Generate one half and reflect it so both teams have equal access to cover.
 export function generateMap(index: number, random = Math.random): Battlefield {
   const walls: Block[] = [];
+  // Each starting tank has permanent cover and space to drive out on either side.
+  for (const row of spawnRows) {
+    const wall: Block = { kind: "bastion", hp: null, x: spawnInset + 26,
+      y: row * arenaHeight - 44, width: 48, height: 88 };
+    walls.push(wall, { ...wall, x: arenaWidth - wall.x - wall.width });
+  }
   const theme = maps[index];
   const kinds = ["stone", "crate", "reinforced", "stone", "crate", "crate", "reinforced"] as const;
   for (const kind of kinds.slice(0, theme.pairs)) {
@@ -16,9 +22,9 @@ export function generateMap(index: number, random = Math.random): Battlefield {
       const y = Math.round(58 + random() * (arenaHeight - 116 - height));
       if (pickups.some(p => Math.abs(p.x * arenaWidth - x - width / 2) < width / 2 + 48 &&
           Math.abs(p.y * arenaHeight - y - height / 2) < height / 2 + 48)) continue;
-      // On the opening theme every spawn lane can be opened by shooting crates.
+      // On the opening theme every exit lane can be opened by shooting crates.
       if (index === 0 && kind === "stone" &&
-          spawnRows.some(row => Math.abs(row * arenaHeight - y - height / 2) < height / 2 + 8)) continue;
+          spawnRows.some(row => Math.abs(row * arenaHeight - 76 - y - height / 2) < height / 2 + 8)) continue;
       if (walls.some(w => x < w.x + w.width + 64 && x + width + 64 > w.x &&
           y < w.y + w.height + 64 && y + height + 64 > w.y)) continue;
       const block = { kind, hp: durability[kind], x, y, width, height };

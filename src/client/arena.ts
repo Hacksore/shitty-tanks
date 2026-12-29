@@ -36,6 +36,7 @@ export function renderMap(map: Battlefield, reset: boolean) {
     let wall = obstacles[i];
     if (!wall) {
       wall = obstacles[i] = layer("wall game " + kind);
+      if (kind === "bastion") wall.dataset.team = x < arenaWidth / 2 ? "0" : "1";
       wall.style.left = x / arenaWidth * 100 + "%";
       wall.style.top = y / arenaHeight * 100 + "%";
       wall.style.width = width / arenaWidth * 100 + "%";
@@ -167,7 +168,7 @@ export function impactEffect(play: Play, victim?: Player, self = false) {
       get("field").animate(["0 0", "-15px 8px", "12px -9px", "-10px -5px", "7px 6px",
         "-3px 2px", "2px -1px", "0 0"].map(translate => ({ translate })), { duration: 410 });
     }
-    const count = lethal ? 30 : 11;
+    const count = lethal ? 44 : victim ? 24 : 11;
     for (let i = 0; i < count; i++) {
       const spark = document.createElement("i");
       const angle = lethal ? i * 2 * Math.PI / count : play.angle + Math.PI + (Math.random() - .5) * 2.8;

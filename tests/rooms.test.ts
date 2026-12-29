@@ -101,6 +101,13 @@ test("5v5 team swaps, bot replacement, elimination, rematch, spectators and room
     await swapped;
   }
 
+  // Dodge diagonally out of cover into the five firing lanes on both sides.
+  for (const { socket, update } of [first, second, ...others]) {
+    assert.equal(update.type, "welcome");
+    const player = update.players.find(p => p.id === update.id)!;
+    socket.send(player.team ? "q3" : "q9");
+    socket.send("0");
+  }
   // All five Volt players fire down their lanes.
   const volt = [first, ...others].filter(({ update }) => {
     assert.equal(update.type, "welcome");
