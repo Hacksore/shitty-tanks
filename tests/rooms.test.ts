@@ -40,6 +40,7 @@ test("rooms sync, isolate players, enforce capacity and release seats", { timeou
   const second = await join();
   assert.equal(second.update.type, "welcome");
   const id = second.update.id;
+  assert.match(id, /^[1-9]\d*$/);
   assert.equal(second.update.players.length, 2);
   assert.notEqual(id, first.update.id);
   const moved = waitFor(first.socket, u => u.type === "move" &&

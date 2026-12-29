@@ -19,10 +19,17 @@
   aside::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: #ffb756; }
   aside.live::before { background: #66e4aa; }
   output { color: white; }
+  [role="log"] {
+    position: fixed; bottom: 16px; left: 16px; pointer-events: none; user-select: none;
+    color: #aaa; font: 12px/1.7 ui-monospace, monospace;
+  }
+  .joined { color: #66e4aa; }
+  .left { color: #ffb756; }
 </style>
 </head>
 <body>
 <aside><span></span><output>Connecting…</output></aside>
+<div role="log" aria-label="Cursor activity"></div>
 <template>
 <svg width="24" height="24" viewBox="0 0 24 24" aria-hidden="true">
   <image class="mac" href="/mac-arrow.png" x="3" y="0" width="28" height="40"/>

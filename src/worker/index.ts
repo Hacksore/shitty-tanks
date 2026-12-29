@@ -20,12 +20,18 @@ export default {
 export class Room extends DurableObject {
   private players = new Map<WebSocket, Player>();
   private pending = new Map<string, Player>();
+  private nextId = 1;
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
     for (const socket of ctx.getWebSockets()) {
       if (socket.readyState === WebSocket.OPEN) {
-        this.players.set(socket, socket.deserializeAttachment());
+        const player: Player = socket.deserializeAttachment();
+        this.players.set(socket, player);
+        // Resume numbering above active cursors after hibernation.
+        if (Number.isSafeInteger(Number(player.id))) {
+          this.nextId = Math.max(this.nextId, Number(player.id) + 1);
+        }
       }
     }
   }
@@ -42,7 +48,7 @@ export class Room extends DurableObject {
     }
 
     const player: Player = {
-      id: crypto.randomUUID(),
+      id: String(this.nextId++),
       windows: new URL(request.url).searchParams.get("cursor") === "win",
       x: 0.1 + Math.random() * 0.8,
       y: 0.1 + Math.random() * 0.8,

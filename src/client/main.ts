@@ -9,6 +9,7 @@ const size = Math.min(5, Math.max(0.25, Number(params.get("size")) || 1));
 const root = document.documentElement;
 const badge = document.querySelector("aside")!;
 const status = document.querySelector("output")!;
+const activity = document.querySelector('[role="log"]')!;
 badge.querySelector("span")!.textContent = "#" + room;
 
 const peers = new Map<string, { cursor: ReturnType<typeof createCursor>; player: Player }>();
@@ -19,6 +20,16 @@ let position: [number, number] | undefined;
 let retry = 500;
 let timer: number | undefined;
 let dirty = false;
+
+function logActivity(id: string, action: "joined" | "left") {
+  const line = document.createElement("div");
+  const verb = document.createElement("span");
+  verb.className = action;
+  verb.textContent = action;
+  line.append(`Cursor #${id} `, verb);
+  activity.append(line);
+  if (activity.childElementCount > 6) activity.firstElementChild!.remove();
+}
 
 function showPeer(player: Player, snap = false) {
   const cursor = peers.get(player.id)?.cursor ?? createCursor(player.windows, size);
@@ -54,11 +65,12 @@ function connect() {
     }
     if (update.type === "leave") {
       peers.get(update.id)?.cursor.remove();
-      peers.delete(update.id);
+      if (peers.delete(update.id)) logActivity(update.id, "left");
     } else {
       if (update.type === "welcome") {
         retry = 500;
         selfId = update.id;
+        logActivity(selfId, "joined");
         local = createCursor(windows, size, true);
         const spawn = update.players.find(p => p.id === selfId)!;
         position ??= [spawn.x, spawn.y];
@@ -67,7 +79,9 @@ function connect() {
         badge.classList.add("live");
       }
       for (const player of update.players) {
-        if (player.id !== selfId) showPeer(player);
+        if (player.id === selfId) continue;
+        if (update.type === "move" && !peers.has(player.id)) logActivity(player.id, "joined");
+        showPeer(player);
       }
     }
     status.value = `${peers.size + 1} / ${capacity}`;
