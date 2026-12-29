@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mouse Troll</title>
+<style>
+  html { background: black; height: 100%; touch-action: none; }
+  html.active:not(.compare) { cursor: none; }
+  body { margin: 0; }
+  svg { overflow: visible; position: fixed; top: 0; left: 0; pointer-events: none; }
+  .local { z-index: 1; }
+  aside {
+    position: fixed; top: 16px; right: 16px; display: flex; align-items: center;
+    gap: 10px; padding: 8px 13px; border: 1px solid #292929; border-radius: 24px;
+    background: #121212; font: 12px ui-monospace, monospace; color: #aaa;
+    pointer-events: none; user-select: none;
+  }
+  aside::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: #ffb756; }
+  aside.live::before { background: #66e4aa; }
+  output { color: white; }
+</style>
+</head>
+<body>
+<aside><span></span><output>Connecting…</output></aside>
+<template>
+<svg width="24" height="24" viewBox="0 0 24 24" aria-hidden="true">
+  <image class="mac" href="/mac-arrow.png" x="3" y="0" width="28" height="40"/>
+  <path class="win" fill="white" stroke="black" stroke-linejoin="round"
+        d="M8 2 L8 18.5 L12 14.5 L15 21.5 L18 20.2 L15 13.5 H20 Z"/>
+</svg>
+</template>
+<script type="module" src="/src/client/main.ts"></script>
+</body>
+</html>

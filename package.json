@@ -1,0 +1,22 @@
+{
+  "name": "mouse-troll",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@12.5.1",
+  "devDependencies": {
+    "@cloudflare/vite-plugin": "^2.2.3",
+    "@types/node": "^24.19.5",
+    "cf": "^1.4.0",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.6"
+  },
+  "scripts": {
+    "dev": "cf dev",
+    "share": "PIGG_SHARE=1 cf dev",
+    "types": "cf workers types",
+    "check": "pnpm types && tsc && tsc -p src/worker",
+    "build": "vite build",
+    "deploy": "cf deploy",
+    "test": "node --test tests/*.test.ts"
+  }
+}
