@@ -400,7 +400,18 @@ get("invite").onclick = async () => {
     await navigator.clipboard.writeText(link.href);
     flash("Room link copied");
   } catch {
-    window.prompt("Copy room link", link.href);
+    release();
+    const field = document.createElement("input");
+    field.readOnly = true;
+    field.value = link.href;
+    field.setAttribute("aria-label", "Copy room link");
+    field.onblur = () => field.remove();
+    field.onkeydown = event => {
+      event.stopPropagation();
+      if (event.key === "Escape" || event.key === "Enter") field.blur();
+    };
+    badge.append(field);
+    field.select();
   }
 };
 window.addEventListener("pagehide", () => {
@@ -637,7 +648,8 @@ function setupComposer(input: HTMLTextAreaElement, form: HTMLFormElement) {
       if (firstId !== data.first?.id) {
         firstId = data.first?.id;
         review.hidden = !firstId;
-        renderMarkdown(draft, data.first?.text ?? "");
+        // Show the exact text that will be sent, including indentation and list markers.
+        draft.textContent = data.first?.text ?? "";
         draft.scrollTop = 0;
       }
       if (decision) {

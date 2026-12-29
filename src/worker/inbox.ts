@@ -31,7 +31,7 @@ export class PromptInbox extends DurableObject {
     if (!body) return statusOnly(400);
     if (body.action === "add") {
       const { text } = body;
-      if (typeof text !== "string" || !text.trim() || text.length > 4000 || text.includes("\0")) return statusOnly(400);
+      if (typeof text !== "string" || !text.trim() || text.length > 4000 || /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]|\p{Bidi_Control}/u.test(text)) return statusOnly(400);
       const ip = request.headers.get("CF-Connecting-IP") ?? "local";
       const now = Date.now();
       for (const [key, until] of this.lastSubmission) if (until <= now) this.lastSubmission.delete(key);

@@ -43,7 +43,8 @@ test("bots go around a divider to reach a rival in the next lane", () => {
     advanceBot(bot, [bot, rival], i * tick, match.map);
     const x = bot.x * arenaWidth, y = bot.y * arenaHeight;
     assert.ok(x <= 332 || x >= 564 || y <= 264 || y >= 336);
-    if (y >= 336 && x < 564) {
+    // A faster tank can clear the corner before turning back into the lane.
+    if (y >= 336 && Math.hypot(x - 448, y - 400) <= 140) {
       const shots = [fire(bot, 1, i * tick)!];
       for (let j = 0; j < 8; j++) simulate(match, [bot, rival], new Map(), shots, (i+j)*tick);
       assert.equal(rival.hp, 2);

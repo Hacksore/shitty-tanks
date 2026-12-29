@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { generateMap, PowerUps, advance, collect, reload, fire, simulate, start } from "../src/worker/game.ts";
-import { maps, guideLength, ammoAt, reloadTime, geometry, type Battlefield, burstTime, rechargeTime, pickups, pickupTime, keys, arenaHeight, arenaWidth, speed, tick, cooldown, roundTime, type Player, type Team } from "../src/protocol.ts";
+import { spawnInset, spawnRows, obstruction, maps, guideLength, ammoAt, reloadTime, geometry, type Battlefield, burstTime, rechargeTime, pickups, pickupTime, keys, arenaHeight, arenaWidth, speed, tick, cooldown, roundTime, type Player, type Team } from "../src/protocol.ts";
 
 const lane: Battlefield = { index: 0, walls: [{ kind: "stone", hp: null, x: 352, y: 284, width: 192, height: 32 }] };
 
@@ -321,6 +321,29 @@ test("new procedural layouts are symmetric, separated and vary between rounds", 
       assert.ok(a.walls.some(r => r.x === arenaWidth - w.x - w.width && r.y === w.y && r.kind === w.kind));
       for (const r of a.walls) if (r !== w) {
         assert.ok(r.x >= w.x+w.width+64 || w.x >= r.x+r.width+64 || r.y >= w.y+w.height+64 || w.y >= r.y+r.height+64);
+      }
+    }
+  }
+});
+
+test("permanent base walls shield every spawn and leave clear exits", () => {
+  for (const index of maps.keys()) {
+    const map = generateMap(index);
+    const { missileWalls, tankWalls } = geometry(map);
+    for (const team of [0, 1] as const) {
+      const dx = team ? -1 : 1;
+      const x = team ? 1 - spawnInset / arenaWidth : spawnInset / arenaWidth;
+      for (const y of spawnRows) {
+        for (const target of spawnRows) {
+          const hit = obstruction({ x, y }, 1 - 2 * x, target - y, missileWalls);
+          assert.equal(hit?.wall.block.kind, "bastion");
+          assert.equal(hit?.wall.block.hp, null);
+          assert.ok(hit!.at < .1);
+        }
+        for (const dy of [-76, 76]) {
+          assert.equal(obstruction({ x, y }, 0, dy / arenaHeight, tankWalls), undefined);
+          assert.equal(obstruction({ x, y: y + dy / arenaHeight }, dx * 120 / arenaWidth, 0, tankWalls), undefined);
+        }
       }
     }
   }

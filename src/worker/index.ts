@@ -7,6 +7,8 @@ import { arenaWidth, spawnInset, spawnRows, maps, canFire, magazineSize, maxHp, 
 export default {
   fetch(request, _env, ctx) {
     const url = new URL(request.url);
+    const origin = request.headers.get("Origin");
+    if (origin && origin !== url.origin) return new Response(null, { status: 403 });
     if (url.pathname === "/prompts") {
       return ctx.exports.PromptInbox.getByName("game").fetch(request);
     }
@@ -17,8 +19,6 @@ export default {
     if (request.headers.get("Upgrade")?.toLowerCase() !== "websocket") {
       return new Response("WebSocket required", { status: 426 });
     }
-    const origin = request.headers.get("Origin");
-    if (origin && origin !== url.origin) return new Response(null, { status: 403 });
     return ctx.exports.Room.getByName(room).fetch(request);
   },
 } satisfies ExportedHandler<Env>;
@@ -175,6 +175,7 @@ export class Room extends DurableObject {
     const player = this.players.get(socket);
     const now = Date.now();
     if (!player || typeof message !== "string") return;
+    if (message.length > 128) return;
     if (message.startsWith("name:")) {
       const name = message.slice(5).trim().replace(/ +/g, " ");
       const reason = !/^[\p{L}\p{N}_ -]{1,20}$/u.test(name)

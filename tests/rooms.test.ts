@@ -18,6 +18,8 @@ test("5v5 team swaps, bot replacement, elimination, rematch, spectators and room
       "content-type": "application/json", origin, "x-tank-prompt": "1", ...headers,
     }, body: JSON.stringify(body)});
   }
+  assert.equal((await post("/prompts", {action: "add", text: "draft"}, {origin: "https://example.org"})).status, 403);
+  assert.equal((await post("/prompts", {action: "add", text: "hidden\u202eorder"})).status, 400);
   const added = await post("/prompts", {action: "add", text: "Sample draft"});
   assert.equal(added.status, 201);
   const receipt = await added.json();
