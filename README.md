@@ -11,6 +11,19 @@ Anyone with the room name can join. Full rooms retry automatically.
 Hold Shift to compare the arrow with your system cursor. Try `?cursor=win`,
 `?cursor=mac` or `?size=2`. The size setting affects your own view.
 
+## Box Out
+
+Drag and release a rectangle around rival cursors to jail them for six seconds.
+Each rival earns your team two points. Box a jailed teammate to rescue them
+for one point. You can catch and rescue several cursors in one drag. A dashed
+ring marks three seconds of protection after release. Red boxes are too large.
+Press Escape to cancel a drag. Valid throws take 1.25 seconds to recharge.
+
+Play against the practice target while alone. Invite copies the room link.
+The second player starts a fresh Volt vs Ember match. Teams balance automatically.
+Reach 15 points or lead after 90 seconds to win. Ties stand, and the next round
+starts after six seconds. Scores are temporary and reset when the room goes solo.
+
 ## Development
 
 - `pnpm check` generates Cloudflare types and checks browser, tests and Worker.

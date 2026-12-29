@@ -48,11 +48,29 @@ test("rooms sync, isolate players, enforce capacity and release seats", { timeou
   second.socket.send("[0.25,1]");
   second.socket.send("[4,-1]");
   await moved;
+  const jailed = waitFor(second.socket, u => u.type === "match" &&
+    u.play?.caught[0] === id && u.match.score[0] === 2);
+  first.socket.send('[0.2,0.9,"start"]');
+  first.socket.send('[0.3,1,"end"]');
+  await jailed;
+  second.socket.send("[0.9,0.8]");
+  const third = await join();
+  assert.equal(third.update.type, "welcome");
+  const captive = third.update.players.find(p => p.id === id)!;
+  assert.equal(captive.x, .25);
+  assert.ok(captive.jailed);
+  assert.equal(third.update.match.score[0], 2);
+  const fourth = await join();
+  const freed = waitFor(second.socket, u => u.type === "match" &&
+    u.play?.saved[0] === id && u.match.score[1] >= 1);
+  fourth.socket.send('[0.2,0.9,"start"]');
+  fourth.socket.send('[0.3,1,"end"]');
+  await freed;
   const other = await join("other");
   assert.equal(other.update.type, "welcome");
   assert.equal(other.update.players.length, 1);
 
-  const rest = await Promise.all(Array.from({ length: capacity - 1 }, () => join()));
+  const rest = await Promise.all(Array.from({ length: capacity - 3 }, () => join()));
   assert.equal(rest.filter(c => c.update.type === "full").length, 1);
   const left = waitFor(first.socket, u => u.type === "leave" && u.id === id);
   second.socket.close();

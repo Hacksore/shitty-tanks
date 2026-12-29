@@ -3,33 +3,90 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Mouse Troll</title>
+<title>Box Out · Mouse Troll</title>
 <style>
-  html { background: black; height: 100%; touch-action: none; }
+  :root { --volt: #55e7fd; --ember: #ff795e; --dim: #8c99ad; color: #f2f6ff;
+    font: 12px ui-monospace, SFMono-Regular, monospace; touch-action: none; user-select: none;
+    height: 100%; overflow: hidden; background: #090c12; }
+  body { margin: 0; height: 100%; pointer-events: none;
+    background: radial-gradient(#899cbc26 1px, transparent 1px) center / 24px 24px,
+      radial-gradient(ellipse at left center, #0e9abc0c, transparent 55%),
+      radial-gradient(ellipse at right center, #ed492a0c, transparent 55%); }
+  body::before { content: ""; position: fixed; inset: 84px 20px 90px;
+    border: 1px solid #8899af20; border-radius: 12px; }
+  body::after { content: ""; position: fixed; inset: 85px 50% 91px auto; border-left: 1px dashed #899cbc30; }
   html.active:not(.compare) { cursor: none; }
-  body { margin: 0; }
-  svg { overflow: visible; position: fixed; top: 0; left: 0; pointer-events: none; }
-  .local { z-index: 1; }
-  aside {
-    position: fixed; top: 16px; right: 16px; display: flex; align-items: center;
-    gap: 10px; padding: 8px 13px; border: 1px solid #292929; border-radius: 24px;
-    background: #121212; font: 12px ui-monospace, monospace; color: #aaa;
-    pointer-events: none; user-select: none;
+  html:not(.connected) .game { visibility: hidden; }
+  [data-team="0"], .joined { color: var(--volt); }
+  [data-team="1"], .left { color: var(--ember); }
+  svg { overflow: visible; position: fixed; top: 0; left: 0; pointer-events: none;
+    filter: drop-shadow(0 0 3px currentColor); z-index: 2; }
+  .local { z-index: 4; }
+  header, aside, section, footer, #feed, #banner, #notice { position: fixed; }
+  header { top: 19px; left: 24px; }
+  strong { display: block; font: italic 1000 23px/1 system-ui; letter-spacing: -1.5px; }
+  strong b { color: var(--volt); }
+  #identity, #mode { display: block; margin-top: 5px; font-size: 10px; text-transform: uppercase; letter-spacing: 1.5px; }
+  aside { top: 16px; right: 24px; color: var(--dim); text-align: right; font-size: 11px; }
+  aside::before { content: "● "; color: var(--ember); }
+  aside.live::before { color: #61efb2; }
+  button { display: block; margin: 6px 0 0 auto; pointer-events: auto; cursor: pointer;
+    background: #151c27; border: 1px solid #384354; color: white; border-radius: 6px; font: inherit; padding: 5px 10px; }
+  button:hover { border-color: var(--volt); }
+  section, footer, #banner, #notice { left: 50%; transform: translateX(-50%); text-align: center; white-space: nowrap; }
+  section { top: 14px; display: flex; align-items: center; font-weight: bold; }
+  section > div { width: 100px; }
+  section > span { display: flex; align-items: center; justify-content: center; gap: 16px; width: 134px;
+    height: 48px; letter-spacing: 1px; background: #55e7fd0e; border-bottom: 2px solid currentColor; }
+  section > span:last-child { background: #ff795e0e; }
+  section b { font: bold 30px system-ui; }
+  #clock { font-size: 21px; }
+  #mode, #rules { color: var(--dim); }
+  footer { bottom: 23px; }
+  #hint { font: 650 16px system-ui; margin-bottom: 6px; }
+  #feed { bottom: 18px; left: 24px; line-height: 1.65; max-width: 26vw; }
+  #feed div { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #feed div:not(:last-child) { opacity: .65; }
+  #notice { bottom: 108px; color: white; font-weight: bold; text-shadow: 0 1px 5px black; }
+  #banner { top: 42%; font: italic 900 clamp(18px,4vw,54px) system-ui; z-index: 5; text-shadow: 0 3px 24px black; }
+  .tag { position: fixed; left: 0; top: 0; z-index: 1; }
+  .tag::after { content: attr(data-label); position: absolute; left: 14px; top: 12px;
+    font: bold 11px ui-monospace, monospace; white-space: nowrap; background: #090c12da; padding: 3px 5px; border-radius: 4px; }
+  .tag.self::after { border: 1px solid currentColor; }
+  .tag.flip::after { left: auto; right: 14px; }
+  .tag.up::after { top: -30px; }
+  .tag.jailed::before, .tag.shield::before { content: ""; position: absolute; inset: -24px; border: 2px solid;
+    background: repeating-linear-gradient(90deg, transparent 0 7px, currentColor 7px 9px); opacity: .65; }
+  .tag.shield::before { background: none; border-radius: 50%; border-style: dashed; }
+  .tag.jailed::after { top: 30px; }
+  .tag.jailed.up::after { top: -48px; }
+  .rect { position: fixed; box-sizing: border-box; border: 1px solid; outline: 1px dashed currentColor;
+    outline-offset: 3px; background: color-mix(in srgb, currentColor 14%, transparent); }
+  .rect.invalid { color: #ff385c; background: #ff385c0a; }
+  .rect.invalid::after { content: "TOO BIG"; padding: 6px; display: block; }
+  @media(max-width: 760px) {
+    header { left: 10px; top: 14px; } strong { font-size: 16px; }
+    aside { top: 10px; right: 10px; font-size: 10px; }
+    section { top: 68px; } section > span { width: 108px; height: 36px; gap: 8px; }
+    section b { font-size: 23px; } section > div { width: 82px; }
+    body::before { inset: 120px 8px 84px; } body::after { top: 121px; }
+    #feed { bottom: 88px; left: 14px; max-width: 60vw; font-size: 10px; }
+    #feed div:nth-last-child(n+3) { display: none; } #notice { bottom: 128px; }
   }
-  aside::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: #ffb756; }
-  aside.live::before { background: #66e4aa; }
-  output { color: white; }
-  [role="log"] {
-    position: fixed; bottom: 16px; left: 16px; pointer-events: none; user-select: none;
-    color: #aaa; font: 12px/1.7 ui-monospace, monospace;
-  }
-  .joined { color: #66e4aa; }
-  .left { color: #ffb756; }
 </style>
 </head>
 <body>
-<aside><span></span><output>Connecting…</output></aside>
-<div role="log" aria-label="Cursor activity"></div>
+<header><strong>BOX<b>OUT</b></strong><span id="identity"></span></header>
+<aside><span></span> · <output>Connecting…</output><button id="invite">Invite ↗</button></aside>
+<section class="game" aria-label="Scoreboard">
+  <span data-team="0">VOLT <b id="volt">0</b></span>
+  <div><div id="clock"></div><small id="mode"></small></div>
+  <span data-team="1"><b id="ember">0</b> EMBER</span>
+</section>
+<div id="feed" role="log" aria-label="Cursor activity"></div>
+<div class="game" id="banner"></div>
+<div class="game" id="notice" role="status"></div>
+<footer class="game"><div id="hint"></div><div id="rules"></div></footer>
 <template>
 <svg width="24" height="24" viewBox="0 0 24 24" aria-hidden="true">
   <image class="mac" href="/mac-arrow.png" x="3" y="0" width="28" height="40"/>

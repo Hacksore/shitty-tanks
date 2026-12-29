@@ -82,6 +82,9 @@ export function createCursor(windows: boolean, size: number, local = false) {
       }
       lastMove = now;
     },
+    team(index: number) {
+      cursor.dataset.team = String(index);
+    },
     compare(enabled: boolean) {
       compare = enabled;
       draw();
