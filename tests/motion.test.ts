@@ -24,7 +24,7 @@ test("bot movement stays continuous through uneven packet arrivals and wraps ang
 });
 
 test("bots advance on every tick at the previous average pace", () => {
-  const bot: Player = { id: "b1", bot: true, name: "Bot", team: 0, hp: 3, x: .1, y: .5 };
+  const bot: Player = { id: "b1", bot: true, name: "Bot", team: 0, ammo: 3, hp: 3, x: .1, y: .5 };
   const rival: Player = { ...bot, id: "1", team: 1, bot: false, x: .9 };
   for (let i = 0; i < 40; i++) {
     const { x, y } = bot;
@@ -35,7 +35,7 @@ test("bots advance on every tick at the previous average pace", () => {
 });
 
 test("bots go around a divider to reach a rival in the next lane", () => {
-  const bot: Player = { id: "b1", bot: true, name: "Bot", team: 0, hp: 3,
+  const bot: Player = { id: "b1", bot: true, name: "Bot", team: 0, ammo: 3, hp: 3,
     x: 448 / arenaWidth, y: 220 / arenaHeight, refillAt: 10000 };
   const rival: Player = { ...bot, id: "1", team: 1, bot: false, y: .5 };
   const match = start([bot, rival], 0);

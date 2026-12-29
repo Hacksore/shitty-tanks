@@ -1,10 +1,10 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { PowerUps, advance, collect, fire, simulate, start } from "../src/worker/game.ts";
-import { walls, burstTime, rechargeTime, pickups, pickupTime, keys, arenaHeight, arenaWidth, speed, tick, cooldown, roundTime, type Player, type Team } from "../src/protocol.ts";
+import { PowerUps, advance, collect, reload, fire, simulate, start } from "../src/worker/game.ts";
+import { ammoAt, reloadTime, walls, burstTime, rechargeTime, pickups, pickupTime, keys, arenaHeight, arenaWidth, speed, tick, cooldown, roundTime, type Player, type Team } from "../src/protocol.ts";
 
 function player(id: string, team: Team, x = .5): Player {
-  return { id, name: id, team, x, y: .5, hp: 3 };
+  return { id, name: id, team, x, y: .5, ammo: 3, hp: 3 };
 }
 
 test("WASD movement normalizes diagonals, cancels opposite keys and stops at the walls", () => {
@@ -120,11 +120,13 @@ test("three separate hits eliminate a tank, ignoring allies and enforcing reload
     assert.equal(shots.length, 0);
     assert.equal(ally.hp, 3);
     assert.equal(b.hp, 2 - i);
+    assert.equal(match.frags[a.id] ?? 0, i === 2 ? 1 : 0);
     assert.equal(match.phase, i === 2 ? "over" : "live");
   }
   assert.deepEqual(match.alive, [2, 0]);
   assert.equal(fire(b, 5, 5000), undefined);
-  start(roster, 6000);
+  assert.deepEqual(start(roster, 6000).frags, {});
+  assert.equal(a.ammo, 3);
   assert.equal(b.hp, 3);
   assert.ok(!b.dead);
 });
@@ -208,4 +210,29 @@ test("shields block exactly one missile, never stack and reset on rematch", () =
   assert.equal(packs.active.filter(pack => pack.kind === "shield").length, 2);
   start(roster, 15000);
   assert.ok(!tank.shield);
+});
+
+test("three shots force a two-second reload, including while holding fire", () => {
+  const p = player("a", 0);
+  for (let i = 0; i < 3; i++) {
+    assert.ok(fire(p, i, i * cooldown));
+    assert.equal(ammoAt(p, i * cooldown), 2 - i);
+  }
+  const ready = 2 * cooldown + 2000;
+  assert.equal(p.reloadUntil, ready);
+  assert.equal(reload(p, ready - 1), false);
+  assert.equal(fire(p, 4, ready - 1), undefined);
+  assert.equal(ammoAt(p, ready), 3);
+  assert.ok(fire(p, 4, ready));
+  assert.equal(ammoAt(p, ready), 2);
+});
+
+test("manual reload locks firing and refills the entire magazine", () => {
+  const p = player("a", 0);
+  assert.equal(reload(p, 0), false);
+  fire(p, 1, 0);
+  assert.ok(reload(p, 100));
+  assert.equal(fire(p, 2, reloadTime), undefined);
+  assert.equal(ammoAt(p, reloadTime + 100), 3);
+  assert.equal(reload(p, reloadTime + 100), false);
 });

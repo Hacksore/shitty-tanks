@@ -82,7 +82,8 @@ test("5v5 team swaps, bot replacement, elimination, rematch, spectators and room
   });
   assert.equal(volt.length, 5);
   const wipe = waitFor(viewer.socket, u => u.type === "match" && u.match.phase === "over" &&
-    u.match.alive[1] === 0 && u.players.filter(p => p.dead).length === 5);
+    u.match.alive[1] === 0 && u.players.filter(p => !p.spectating && p.team === 0).every(p => u.match.frags[p.id] === 1) &&
+    u.players.filter(p => p.dead).length === 5);
   function drive() {
     for (const c of volt) c.socket.send("fire:0");
   }
@@ -101,7 +102,8 @@ test("5v5 team swaps, bot replacement, elimination, rematch, spectators and room
   viewer.socket.send("ember");
   await filled;
   const restarted = waitFor(first.socket, u => u.type === "match" && u.match.phase === "live" &&
-    u.match.alive.every(n => n === 5) && u.players.every(p => !p.dead && p.hp === 3));
+    u.match.alive.every(n => n === 5) && !Object.keys(u.match.frags).length &&
+    u.players.every(p => !p.dead && p.hp === 3 && p.ammo === 3));
   await restarted;
 
   const sidestep = waitFor(first.socket, u => u.type === "move" &&

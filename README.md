@@ -15,11 +15,19 @@ in the header and other players see it above your tank.
 
 Every round is **5v5**. Open a room alone to play alongside four bots against
 five bots. New arrivals replace bots, and bots take over disconnected players.
-The top scoreboard shows survivors. The team buttons show human seats taken.
+The top scoreboard shows survivors. Click Scoreboard or press **B** to
+toggle the live frag rankings. The player who lands the killing shot earns
+one frag. Frags stay with players across swaps and reset each round.
+The team buttons show human seats taken.
 
 Steer with WASD or Vim keys (H left, J down, K up, L right). Release to stop normal movement.
-Aim with the mouse and fire with **left click or Space**. Hold either to fire
-every 600 ms. Each tank starts with 3 HP. Missiles deal 1 damage, pass through
+Aim with the mouse and fire with **left click or Space**. Each tank holds three missiles.
+Shots are spaced 600 ms apart. An empty magazine reloads automatically
+in two seconds. Press **R** to reload early. The fire panel shows remaining
+shots and the reload countdown. Everyone can see a countdown beside a
+reloading tank’s name. Holding fire resumes shooting after reload.
+
+Each tank starts with 3 HP. Missiles deal 1 damage, pass through
 allies and stop at walls. Destroy all enemy tanks to win. At 90 seconds the
 team with more survivors wins, with a draw on equal counts. Tanks respawn
 at full health after a six-second intermission.

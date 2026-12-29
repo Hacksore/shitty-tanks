@@ -1,4 +1,4 @@
-import { arenaWidth, arenaHeight, walls, dodgeCooldown, dodgeTime, burstTime, cooldown, type Missile, type Pack, dodging, boosting, pickups, rechargeTime, teams, type Match, type Player, type Point, type Team } from "../protocol";
+import { ammoAt, magazineSize, reloadTime, arenaWidth, arenaHeight, walls, dodgeCooldown, dodgeTime, burstTime, cooldown, type Missile, type Pack, dodging, boosting, pickups, rechargeTime, teams, type Match, type Player, type Point, type Team } from "../protocol";
 import { createTank } from "./cursor";
 
 export const get = (id: string) => document.getElementById(id)!;
@@ -50,13 +50,16 @@ const bolts = pickups.map(({ x, y }) => {
   return bolt;
 });
 
+function countdown(ms: number) {
+  return (Math.ceil(ms / 100) / 10).toFixed(1) + "s";
+}
+
 function paintSlot(id: string, remaining: number, duration: number, active = false) {
   const slot = get(id);
   const cooling = remaining > 0 && !active;
   slot.classList.toggle("cooling", cooling);
   slot.style.setProperty("--charge", String(cooling ? Math.max(0, 1 - remaining / duration) : 1));
-  write(slot.querySelector("span")!, active ? "NOW" : cooling ?
-    (Math.ceil(remaining / 100) / 10).toFixed(1) + "s" : "READY");
+  write(slot.querySelector("span")!, active ? "NOW" : cooling ? countdown(remaining) : "READY");
 }
 
 export function paintHotbar(me: Player, returns: number[], now: number, over: boolean) {
@@ -66,8 +69,14 @@ export function paintHotbar(me: Player, returns: number[], now: number, over: bo
   get("hotbar").hidden = over;
   if (over || me.spectating || me.dead) return;
   const evade = (me.dodgeUntil ?? 0) - now;
-  const reload = (me.ready ?? 0) - now;
-  paintSlot("missile", Math.max(reload, evade), evade > reload ? dodgeTime : cooldown);
+  const ammo = ammoAt(me, now);
+  const reload = (me.reloadUntil ?? 0) - now;
+  const delay = (me.ready ?? 0) - now;
+  paintSlot("missile", reload > 0 ? reload : Math.max(delay, evade),
+    reload > 0 ? reloadTime : evade > delay ? dodgeTime : cooldown);
+  write(get("weapon"), reload > 0 ? "RELOAD" : "FIRE");
+  write(get("rounds"), `${ammo}/${magazineSize}`);
+  get("ammo").querySelectorAll("i").forEach((pip, i) => pip.classList.toggle("loaded", i < ammo));
   paintSlot("boost", Math.max((me.refillAt ?? 0) - now, evade), evade > 0 && !me.refillAt ? dodgeTime : rechargeTime, boosting(me, now));
   const dodge = (me.dodgeReady ?? 0) - now;
   const burst = (me.burstUntil ?? 0) - now;
@@ -116,14 +125,17 @@ export function avatar(player: Player, local = false) {
   const tag = layer("tag");
   const health = document.createElement("div");
   health.className = "health";
-  tag.append(health);
+  const timer = document.createElement("div");
+  timer.className = "reloadTimer";
+  timer.hidden = true;
+  tag.append(health, timer);
   const cursor = createTank(local, tag);
   if (local) tag.classList.add("self");
   let lastTeam: Team | undefined;
   return {
     player, aim: cursor.aim,
     move: cursor.move,
-    paint(now: number) {
+    paint(now: number, live: boolean) {
       const p = this.player;
       if (p.spectating) return;
       if (p.team !== lastTeam) {
@@ -134,6 +146,12 @@ export function avatar(player: Player, local = false) {
       tag.classList.toggle("boosting", boosting(p, now));
       tag.classList.toggle("dodging", dodging(p, now));
       tag.classList.toggle("shielded", !!p.shield);
+      const remaining = (p.reloadUntil ?? 0) - now;
+      timer.hidden = !live || remaining <= 0;
+      if (!timer.hidden) {
+        write(timer, "RELOAD " + countdown(remaining));
+        timer.style.setProperty("--progress", String(Math.max(0, 1 - remaining / reloadTime)));
+      }
       health.style.setProperty("--hp", String(p.hp));
       const label = local ? "YOU" : p.name + (p.bot ? " · BOT" : "");
       if (tag.dataset.label !== label) tag.dataset.label = label;
@@ -162,4 +180,28 @@ export function scoreboard(match: Match, me: Player, now: number) {
     me.dead ? "Eliminated · Watching" : dodging(me, now) ? "Dodging" : `${me.hp} / 3 HP${me.shield ? " · Shield active" : ""}`);
   write(get("rules"), me.spectating ? "Choose a team to replace a bot" :
     me.dead ? "Back next round" : "WASD / HJKL move · Mouse aim · Left click / Space fire");
+}
+
+
+export function leaderboard(match: Match, roster: Player[], me: Player) {
+  const score = (p: Player) => match.frags[p.id] ?? 0;
+  const ranked = roster.filter(p => !p.spectating)
+    .sort((a, b) => score(b) - score(a) || a.name.localeCompare(b.name));
+  write(get("myScore"), me.spectating ? "Watching" : score(me) + (score(me) === 1 ? " frag" : " frags"));
+  const rows = ranked.map((p, i) => {
+    const row = document.createElement("li");
+    row.dataset.team = String(p.team);
+    if (p.id === me.id) row.setAttribute("aria-current", "true");
+    const rank = document.createElement("small");
+    rank.textContent = String(i + 1);
+    const name = document.createElement("span");
+    name.textContent = p.name;
+    const badge = document.createElement("small");
+    badge.textContent = p.id === me.id ? "YOU" : p.bot ? "BOT" : "";
+    const frags = document.createElement("b");
+    frags.textContent = String(score(p));
+    row.append(rank, name, badge, frags);
+    return row;
+  });
+  get("rankings").replaceChildren(...rows);
 }

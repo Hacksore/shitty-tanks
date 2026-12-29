@@ -1,6 +1,6 @@
 import type { Effect } from "./sound";
-import { avatar, renderPacks, renderMissiles, explode, paintHotbar, get, log, scoreboard, write } from "./arena";
-import { type Dodge, heading, type Point, capacity, teamSize, roomPattern, tick, type Match, type Player, keys, teams, type Update } from "../protocol";
+import { leaderboard, avatar, renderPacks, renderMissiles, explode, paintHotbar, get, log, scoreboard, write } from "./arena";
+import { canFire, type Dodge, heading, type Point, capacity, teamSize, roomPattern, tick, type Match, type Player, keys, teams, type Update } from "../protocol";
 
 // Audio is optional. Start networking even if the sound module fails to load.
 const soundButton = document.querySelector<HTMLButtonElement>("#sound")!;
@@ -41,6 +41,24 @@ for (const choice of choices) {
   };
 }
 
+const scores = get("scores");
+const toggleScores = get("toggleScores");
+let showScores: boolean | undefined;
+function positionScores() {
+  const fits = get("field").getBoundingClientRect().left > 238;
+  scores.hidden = !(showScores ?? (fits || match?.phase === "over"));
+  toggleScores.setAttribute("aria-expanded", String(!scores.hidden));
+}
+toggleScores.onclick = () => {
+  toggleScores.blur();
+  showScores = !!scores.hidden;
+  positionScores();
+};
+window.addEventListener("resize", positionScores);
+window.addEventListener("keydown", event => {
+  if (event.code === "KeyB" && !event.repeat && !event.metaKey && !event.ctrlKey && !event.altKey) toggleScores.click();
+});
+
 function updateRoster() {
   if (!local) return;
   const humans = [0, 0];
@@ -50,6 +68,8 @@ function updateRoster() {
     else if (!player.bot) humans[player.team]++;
   }
   const me = local.player;
+  leaderboard(match, Array.from(players.values(), view => view.player), me);
+  positionScores();
   const selected = me.spectating ? "spectate" : teams[me.team].toLowerCase();
   root.classList.toggle("watching", !!me.spectating || !!me.dead);
   for (const choice of choices) {
@@ -122,6 +142,7 @@ function updateRoom(update: Update) {
         else play(local?.player.team === (volt > ember ? 0 : 1) ? "win" : "loss", .85, .22);
       }
       match = update.match;
+      if (newRound) showScores = undefined;
       if (newRound && match.phase === "live") flash(`${teamSize}v${teamSize} · Last team standing`);
       const ids = new Set(update.players.map(p => p.id));
       for (const [id, view] of players) {
@@ -237,7 +258,7 @@ function aim() {
   if (!p || p.dead || p.spectating || match.phase !== "live") return;
   const angle = pointer ? heading(p, pointer) : p.heading ?? (p.team ? Math.PI : 0);
   local!.aim(angle);
-  if ((mouseFire || spaceFire) && socket?.readyState === WebSocket.OPEN && (p.ready ?? 0) <= time()) {
+  if ((mouseFire || spaceFire) && socket?.readyState === WebSocket.OPEN && canFire(p, time())) {
     socket.send("fire:" + angle);
   }
 }
@@ -263,6 +284,10 @@ function steer(event: KeyboardEvent) {
   if (!local || local.player.dead || match.phase !== "live" || local.player.spectating || (event.code === "Space" && event.target instanceof HTMLButtonElement)) return;
   const down = event.type === "keydown";
   if (down && (event.ctrlKey || event.metaKey || event.altKey)) return;
+  if (event.code === "KeyR") {
+    if (down && !event.repeat && socket?.readyState === WebSocket.OPEN) socket.send("reload");
+    return;
+  }
   if (event.code === "KeyQ" || event.code === "KeyE") {
     if (down && !event.repeat) sendKeys(false, event.code === "KeyQ" ? "q" : "e");
     return;
@@ -311,7 +336,7 @@ window.setInterval(() => {
   if (!local) return;
   aim();
   const now = time();
-  for (const view of players.values()) view.paint(now);
+  for (const view of players.values()) view.paint(now, match.phase === "live");
   paintHotbar(local.player, returns, now, match.phase === "over");
   scoreboard(match, local.player, now);
 }, tick);

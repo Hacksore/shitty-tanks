@@ -1,4 +1,4 @@
-import { walls, maxHp, tankRadius, type Missile, type Pack, dodging, dodgeCooldown, dodgeTime, type Dodge, boosting, burstTime, rechargeTime, pickups, pickupTime, arenaWidth, arenaHeight, heading, keys, speed, tick, cooldown, roundTime, type Point, type Match, type Player, type Play, type Team } from "../protocol.ts";
+import { ammoAt, canFire, magazineSize, reloadTime, walls, maxHp, tankRadius, type Missile, type Pack, dodging, dodgeCooldown, dodgeTime, type Dodge, boosting, burstTime, rechargeTime, pickups, pickupTime, arenaWidth, arenaHeight, heading, keys, speed, tick, cooldown, roundTime, type Point, type Match, type Player, type Play, type Team } from "../protocol.ts";
 
 export function advance(p: Player, held: number, now = Date.now(), boost = false, dodge?: Dodge) {
   if (p.dead || p.spectating) return false;
@@ -163,10 +163,12 @@ export function start(players: Player[], now: number): Match {
     delete p.dead;
     delete p.ready;
     delete p.shield;
+    delete p.reloadUntil;
+    p.ammo = magazineSize;
     p.hp = maxHp;
     p.aim = p.heading;
   }
-  return { phase: "live", ends: now + roundTime, alive };
+  return { frags: {}, phase: "live", ends: now + roundTime, alive };
 }
 
 export function advanceBot(bot: Player, roster: Player[], now: number) {
@@ -216,8 +218,19 @@ export function finish(match: Match, players: Player[], now: number) {
   }
 }
 
+export function reload(p: Player, now: number) {
+  const remaining = ammoAt(p, now);
+  if (p.dead || p.spectating || !remaining || remaining === magazineSize) return false;
+  p.ammo = 0;
+  p.reloadUntil = now + reloadTime;
+  return true;
+}
+
 export function fire(p: Player, id: number, now: number): Missile | undefined {
-  if (p.dead || p.spectating || dodging(p, now) || (p.ready ?? 0) > now) return;
+  if (!canFire(p, now)) return;
+  p.ammo = ammoAt(p, now) - 1;
+  if (!p.ammo) p.reloadUntil = now + reloadTime;
+  else delete p.reloadUntil;
   p.ready = now + (p.bot ? 1450 : cooldown);
   return { id, actor: p.id, name: p.name, team: p.team, x: p.x, y: p.y,
     angle: p.aim ?? p.heading ?? (p.team ? Math.PI : 0) };
@@ -262,6 +275,7 @@ export function simulate(match: Match, players: Player[], previous: Map<Player, 
     else if (target && --target.hp === 0) {
       target.dead = true;
       match.alive[target.team]--;
+      if (m.actor !== target.id) match.frags[m.actor] = (match.frags[m.actor] ?? 0) + 1;
     }
     plays.push({ actor: m.actor, name: m.name, team: m.team, target: target?.id,
       blocked, hp: target?.hp, hit: { x: m.x, y: m.y } });

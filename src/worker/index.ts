@@ -1,7 +1,7 @@
 import { randomName } from "./names";
 import { DurableObject } from "cloudflare:workers";
-import { PowerUps, advance, collect, simulate, fire, advanceBot, finish, smallerTeam, start } from "./game";
-import { maxHp, type Missile, boosting, type Dodge, teamSize, roundTime, type Team, pickups, type Play, type Point, capacity, roomPattern, tick, type Player, type Update } from "../protocol";
+import { PowerUps, advance, collect, simulate, fire, reload, advanceBot, finish, smallerTeam, start } from "./game";
+import { canFire, magazineSize, maxHp, type Missile, boosting, type Dodge, teamSize, roundTime, type Team, pickups, type Play, type Point, capacity, roomPattern, tick, type Player, type Update } from "../protocol";
 
 export default {
   fetch(request, _env, ctx) {
@@ -84,7 +84,7 @@ export class Room extends DurableObject {
     for (const team of [0, 1] as const) {
       const side = this.roster().filter(p => p.team === team);
       for (let i = side.length; i < teamSize; i++) {
-        this.replaceWithBot({ team, id: "", name: "", hp: maxHp, x: 0, y: 0 });
+        this.replaceWithBot({ team, id: "", name: "", hp: maxHp, ammo: magazineSize, x: 0, y: 0 });
       }
       this.roster().filter(p => p.team === team).forEach((p, index) => {
         p.x = team ? .86 : .14;
@@ -141,7 +141,7 @@ export class Room extends DurableObject {
     let player: Player = {
       team, spectating: role === "spectate",
       id: String(this.nextId++), name: this.nextName(),
-      hp: maxHp, x: .5, y: .5,
+      hp: maxHp, ammo: magazineSize, x: .5, y: .5,
     };
     const first = this.players.size === 0;
     if (!first && !player.spectating) {
@@ -205,9 +205,17 @@ export class Room extends DurableObject {
       return;
     }
     if (player.spectating || player.dead || this.match.phase !== "live") return;
+    if (message === "reload") {
+      if (reload(player, now)) {
+        this.shots.delete(player);
+        socket.serializeAttachment(player);
+        this.broadcast({ type: "move", now, players: [player] });
+      }
+      return;
+    }
     if (message.startsWith("fire:")) {
       const angle = Number(message.slice(5));
-      if (message.length > 5 && Math.abs(angle) <= Math.PI && (player.ready ?? 0) <= now) {
+      if (message.length > 5 && Math.abs(angle) <= Math.PI && canFire(player, now)) {
         this.shots.set(player, angle);
         this.wake();
       }

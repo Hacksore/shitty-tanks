@@ -43,6 +43,23 @@
   button { display: block; margin: 6px 0 0 auto; pointer-events: auto; cursor: pointer;
     background: #151c27; border: 1px solid #384354; color: white; border-radius: 6px; font: inherit; padding: 5px 10px; }
   aside button { display: inline-block; margin-left: 5px; }
+  header { z-index: 8; }
+  #toggleScores { margin-left: 0; font-size: 11px; }
+  #toggleScores[aria-expanded=true] { border-color: #728399; }
+  #myScore { color: var(--dim); margin-left: 6px; }
+  kbd { border: 1px solid #67748a; border-radius: 3px; padding: 0 4px; font: inherit; }
+  #scores { position: absolute; top: 100%; margin-top: 8px; width: 210px; padding: 8px;
+    box-sizing: border-box; background: #0c131fee; border: 1px solid #354256; border-radius: 9px;
+    box-shadow: 0 6px 24px #0004; font-size: 11px; }
+  #scores > div { display: flex; justify-content: space-between; padding: 4px 5px 8px;
+    font-weight: bold; color: var(--dim); text-transform: uppercase; letter-spacing: 1px; font-size: 10px; }
+  #rankings { margin: 0; padding: 0; }
+  #rankings li { display: grid; grid-template-columns: 16px 1fr 23px 14px; gap: 3px;
+    align-items: center; padding: 6px 5px; border-top: 1px solid #8298b51f; }
+  #rankings span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  #rankings small { color: var(--dim); font-size: 9px; }
+  #rankings b { text-align: right; color: white; }
+  #rankings [aria-current] { background: #ffffff11; border-radius: 4px; font-weight: bold; }
   #sound { min-width: 9em; }
   #sound[aria-pressed="true"] { color: #a5ffd0; }
   button:disabled { opacity: .55; cursor: default; }
@@ -62,6 +79,13 @@
   .skill { position: relative; isolation: isolate; overflow: hidden; border: 1px solid currentColor;
     border-radius: 5px; color: #ffcd80; display: grid; align-items: center; text-align: left;
     grid-template-columns: 34px 1fr; width: 112px; padding: 5px; font-size: 11px; letter-spacing: .5px; }
+  #missile { width: 162px; grid-template-columns: 32px 1fr; }
+  #weapon { font-style: normal; }
+  #ammo { display: flex; align-items: center; gap: 3px; margin: 2px 0 4px; }
+  #ammo i { width: 12%; height: 8px; background: #404b5c; border-radius: 2px 5px 5px 2px; }
+  #ammo .loaded { background: currentColor; box-shadow: 0 0 5px #ffcd8055; }
+  #ammo small { margin: 0 0 0 auto; }
+  #rounds { margin-left: 3px; color: white; font-size: 10px; }
   #boost { color: #89ffc5; }
   #dodge { color: #dfb2ff; }
   .skill::before, .skill::after { content: ""; position: absolute; inset: 0; z-index: -1;
@@ -110,6 +134,13 @@
   .tag::after { content: attr(data-label); position: absolute; left: 0;
     bottom: calc(var(--gap) + 7px); transform: translateX(clamp(calc(3px - var(--x)), -50%, calc(100cqw - var(--x) - 100% - 3px)));
     font: bold 12px ui-monospace, monospace; white-space: nowrap; background: #090c12da; padding: 3px 5px; border-radius: 4px; }
+  .reloadTimer { position: absolute; bottom: calc(var(--gap) + 31px);
+    transform: translateX(clamp(calc(3px - var(--x)), -50%, calc(100cqw - var(--x) - 100% - 3px)));
+    background: #291c10f5; border-radius: 4px; overflow: hidden; color: #ffce81;
+    font: bold 11px ui-monospace, monospace; white-space: nowrap; padding: 3px 6px 5px; }
+  .reloadTimer::after { content: ""; position: absolute; inset: auto 0 0; height: 2px;
+    background: currentColor; transform-origin: left; transform: scaleX(var(--progress)); }
+  .tag.below .reloadTimer { bottom: auto; top: calc(var(--gap) + 31px); }
   .tag.self::after { border: 1px solid currentColor; }
   .tag.below::after { bottom: auto; top: calc(var(--gap) + 7px); }
   .burst { position: fixed; z-index: 6; pointer-events: none; }
@@ -146,6 +177,10 @@
   @media(max-width: 760px) {
     #field { top: calc(50% - 16px); }
     .skill { width: min(26vw, 100px); grid-template-columns: 24px 1fr; font-size: 10px; padding: 4px; }
+    #missile { width: 29vw; max-width: 120px; grid-template-columns: 1fr; }
+    #missile svg { display: none; }
+    #ammo i { width: 11%; }
+    #ammo small { font-size: 8px; }
     .skill svg { width: 20px; height: 20px; }
     .skill small, .skill span { font-size: 9px; }
     #hotbar { gap: 3px; padding: 3px; }
@@ -160,6 +195,9 @@
     #feed div:nth-last-child(n+3) { display: none; } #notice { bottom: 160px; }
   }
   @media(max-width: 420px) {
+    #ammo small { display: none; }
+    #ammo i { width: 18%; }
+    #toggleScores { padding: 4px; font-size: 10px; }
     .skill { grid-template-columns: 1fr; }
     .skill svg { display: none; }
   }
@@ -167,7 +205,13 @@
 </head>
 <body>
 <main class="game" id="field" aria-label="Tank battlefield"></main>
-<header><span id="identity"></span></header>
+<header class="game"><span id="identity"></span>
+  <button id="toggleScores" aria-controls="scores" aria-expanded="false" aria-keyshortcuts="B">Scoreboard <kbd>B</kbd><span id="myScore"></span></button>
+  <div id="scores" hidden>
+    <div>Round standings <span>Frags</span></div>
+    <ol id="rankings" aria-label="Frags this round"></ol>
+  </div>
+</header>
 <aside><span></span> · <output>Connecting…</output><div><button id="sound" aria-label="Game sound" aria-keyshortcuts="M" title="Toggle sound (M)">Sound on</button><button id="invite">Invite ↗</button></div></aside>
 <section class="game" aria-label="Scoreboard">
   <span data-team="0"><em>VOLT</em> <b id="volt">0</b></span>
@@ -186,7 +230,8 @@
   <div id="hotbar" role="group" aria-label="Abilities and cooldowns">
     <div class="skill" id="missile">
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 14 12 5Q16 1 22 2Q23 8 19 12L10 19 9 15ZM5 16 8 19 2 22Z"/></svg>
-      <b>FIRE <span></span></b><small>CLICK / SPACE</small>
+      <b><em id="weapon">FIRE</em><span></span></b>
+      <div id="ammo"><i></i><i></i><i></i><strong id="rounds">3/3</strong><small>R reload</small></div>
     </div>
     <div class="skill" id="boost">
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M11 2H21L14 10H20L5 23 10 14H4Z"/></svg>
