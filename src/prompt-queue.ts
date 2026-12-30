@@ -2,10 +2,10 @@ import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import type { Plugin } from "vite";
-import type { Decision, Snapshot } from "./protocol.ts";
+import type { Removal, Snapshot } from "./protocol.ts";
 
 const execute = promisify(execFile);
-type Inbox = (origin: string, id?: string, decision?: Decision, number?: number, before?: number) => Promise<Snapshot>;
+type Inbox = (origin: string, id?: string, decision?: Removal, number?: number, before?: number) => Promise<Snapshot>;
 
 export function promptQueue(thread: string, inbox: Inbox, send = async (text: string) => {
   await execute("codex", ["queue", "--thread", thread, "--message=" + text, "--resume"],
@@ -35,7 +35,7 @@ export function promptQueue(thread: string, inbox: Inbox, send = async (text: st
       }
       ({ action, id, number, before } = JSON.parse(body));
     } catch { return finish(400); }
-    if (!["list", "approve", "reject"].includes(action)) return finish(400);
+    if (!["list", "approve", "reject", "delete"].includes(action)) return finish(400);
     for (const value of [number, before]) {
       if (value !== undefined && (!Number.isSafeInteger(value) || value <= 0)) return finish(400);
     }
@@ -48,11 +48,13 @@ export function promptQueue(thread: string, inbox: Inbox, send = async (text: st
       if (!deciding) return finish(200, snapshot);
       const first = snapshot.first;
       if (!first || first.id !== id) return finish(409, snapshot);
+      if (action === "delete" && delivered.has(id)) return finish(409);
       if (action === "approve" && !delivered.has(id)) {
         await send(first.text);
         delivered.add(id);
       }
-      const next = await inbox(origin, first.id, delivered.has(first.id) ? "approved" : "rejected", number);
+      const removal = delivered.has(id) ? "approved" : action === "delete" ? "deleted" : "rejected";
+      const next = await inbox(origin, first.id, removal, number);
       delivered.delete(first.id);
       finish(200, next);
     } catch {

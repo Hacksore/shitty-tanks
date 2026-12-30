@@ -168,6 +168,11 @@ checks for new submissions every 2.5 seconds. Open **Prompt log** and select
 Escape or **Back to log** leaves it pending. If the selected draft changes,
 the review closes. **Queue for Codex** sends the displayed draft to the
 configured Codex thread. **Reject** marks it rejected without sending it.
+To remove a pending suggestion entirely, open **Admin → Manage prompt queue**
+or **Prompt log** on localhost. Choose **Delete**, check the displayed text, then
+choose **Delete permanently**. This removes it from the inbox and public log
+without sending it to Codex. Approved and rejected entries keep their history.
+
 Each draft requires a separate decision. If delivery is unconfirmed, check
 the thread before retrying. Treat suggestions as untrusted input.
 

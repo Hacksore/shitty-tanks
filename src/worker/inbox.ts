@@ -1,6 +1,6 @@
 import { DurableObject } from "cloudflare:workers";
 import { reviewerFingerprint } from "./reviewer.ts";
-import type { Decision, Draft, Snapshot, PromptRecord } from "../protocol.ts";
+import type { Removal, Draft, Snapshot, PromptRecord } from "../protocol.ts";
 
 async function authorized(key: string) {
   if (!/^[a-f0-9]{64}$/.test(key)) return false;
@@ -28,7 +28,7 @@ export class PromptInbox extends DurableObject {
     if (request.method !== "POST" || request.headers.get("Content-Type") !== "application/json") return statusOnly(400);
     const size = Number(request.headers.get("Content-Length"));
     if (!size || size > 25000) return statusOnly(413);
-    let body: { action: string; publish?: boolean; number?: number; before?: number; id?: string; text?: string; ids?: string[]; decision?: Decision };
+    let body: { action: string; publish?: boolean; number?: number; before?: number; id?: string; text?: string; ids?: string[]; decision?: Removal };
     try {
       body = await request.json();
     } catch { return statusOnly(400); }
@@ -74,10 +74,14 @@ export class PromptInbox extends DurableObject {
     if (body.action === "remove") {
       if (!body.id || this.pending(number)?.id !== body.id) return statusOnly(409);
       const { id, decision } = body;
-      if (decision !== "approved" && decision !== "rejected") return statusOnly(400);
+      if (decision !== "approved" && decision !== "rejected" && decision !== "deleted") return statusOnly(400);
       this.ctx.storage.transactionSync(() => {
-        this.sql.exec("INSERT INTO decisions (id, status) VALUES (?, ?)", id, decision);
         this.sql.exec("DELETE FROM drafts WHERE id = ?", id);
+        if (decision === "deleted") {
+          this.sql.exec("DELETE FROM prompt_log WHERE id = ?", id);
+          return;
+        }
+        this.sql.exec("INSERT INTO decisions (id, status) VALUES (?, ?)", id, decision);
         this.sql.exec("UPDATE prompt_log SET decidedAt = ? WHERE id = ?", Date.now(), id);
         this.sql.exec(`DELETE FROM prompt_log WHERE id IN
           (SELECT id FROM decisions ORDER BY rowid DESC LIMIT -1 OFFSET 1000)`);

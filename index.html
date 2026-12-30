@@ -168,6 +168,7 @@
   #admin label, #admin .actions { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 8px; }
   #admin select { width: 55%; padding: 6px; font: inherit; color: white; background: #080e17; border: 1px solid #43536a; border-radius: 5px; }
   #admin button { margin: 0; padding: 7px 10px; }
+  #admin #managePrompts { width: 100%; margin-top: 14px; }
   #adminClose { float: right; }
   #admin hr { border: none; border-top: 1px solid #354256; margin: 16px 0; }
   #resetRound { color: #a5ffd0; border-color: #417858; }
@@ -302,7 +303,9 @@
   #auditEntries strong { color: #ffcd80; text-transform: capitalize; }
   #auditEntries [data-status="approved"] { color: #89ffc5; }
   #auditEntries [data-status="rejected"], #reject { color: #ff91a4; }
-  #moreAudit[hidden] { display: none; }
+  #auditEntries button.deletePrompt, #deletePrompt { color: #ff91a4; border-color: #a84960; }
+  #deletePrompt { background: #491a28; }
+  .promptDialog button[hidden] { display: none; }
   #auditEntries article button { float: right; margin: 0 0 8px 8px; }
   #approve, #auditEntries button { color: #a5ffd0; border-color: #58a47f; }
   #prompts .queueTools { margin: 0 0 5px; justify-content: end; flex-wrap: wrap; }
@@ -362,6 +365,7 @@
     <button id="endRound">End round</button>
     <button id="resetRound">Reset round</button>
   </div>
+  <button id="managePrompts">Manage prompt queue</button>
   <span id="adminStatus" role="status"></span>
 </div>
 <aside><span></span> · <output>Connecting…</output><div><button id="sound" aria-label="Game sound" aria-keyshortcuts="M" title="Toggle sound (M)">Sound on</button><button id="invite">Invite ↗</button></div></aside>
@@ -375,6 +379,7 @@
   <pre class="scroll" id="draft" tabindex="0"></pre>
   <div class="promptBar">
     <small id="reviewStatus" role="status"></small>
+    <button id="deletePrompt" hidden>Delete permanently</button>
     <button id="reject">Reject</button><button id="approve">Queue for Codex</button>
   </div>
 </dialog>

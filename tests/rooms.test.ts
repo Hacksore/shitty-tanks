@@ -34,10 +34,12 @@ test("5v5 team swaps, bot replacement, elimination, rematch, spectators and room
   assert.equal((await post("/prompts", {action: "log", before: -1})).status, 400);
   const lookup = await post("/prompts", {action: "status", ids: [receipt.id, crypto.randomUUID()]});
   assert.deepEqual(await lookup.json(), { [receipt.id]: "pending" });
-  for (const action of ["list", "approve", "reject", "remove"]) {
+  for (const action of ["list", "approve", "reject", "delete", "remove"]) {
     assert.equal((await post("/prompts", {action})).status, 403);
   }
   assert.equal((await post("/__local-prompts", {action: "list"}, {"cf-connecting-ip":"192.0.2.1"})).status, 403);
+  assert.equal((await post("/prompts", {action: "remove", decision: "deleted", id: receipt.id})).status, 403);
+  assert.equal((await post("/__local-prompts", {action: "delete", id: receipt.id}, {"x-forwarded-for":"192.0.2.1"})).status, 403);
   const base = server.resolvedUrls!.local[0].replace(/^http/, "ws");
 
   function join(room = "test") {

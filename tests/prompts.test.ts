@@ -8,9 +8,9 @@ test("prompts require separate local approval for each selected draft, including
   const sent: string[] = [];
   let fail = true;
   const decisions: string[] = [];
-  const queue = [{id: "one", text: "first"}, {id: "two", text: "second"}, {id: "three", text: "third"}];
+  const queue = [{id: "one", text: "first"}, {id: "two", text: "second"}, {id: "three", text: "third"}, {id: "four", text: "fourth"}];
   const server = createServer(promptQueue("test", async (_origin, id, decision, number) => {
-    const index = number === undefined ? 0 : queue.findIndex(item => item.id === ["one","two","three"][number - 1]);
+    const index = number === undefined ? 0 : queue.findIndex(item => item.id === ["one","two","three","four"][number - 1]);
     if (id) {
       assert.equal(id, queue[index].id);
       decisions.push(decision!);
@@ -52,7 +52,13 @@ test("prompts require separate local approval for each selected draft, including
   const selected = await request("approve", "substitute", "three", url, 3);
   assert.equal(selected.first.id, "two");
   assert.equal((await request("approve", "", "three", url, 3)).status, 409);
+  assert.equal((await request("delete", "", "four", "https://example.org", 4)).status, 403);
+  assert.equal((await request("delete", "", "two", url, 4)).status, 409);
+  const deleted = await request("delete", "", "four", url, 4);
+  assert.equal(deleted.count, 1);
+  assert.equal(deleted.first.id, "two");
+  assert.equal((await request("delete", "", "four", url, 4)).status, 409);
   assert.equal((await request("reject", "", next.first.id)).count, 0);
   assert.deepEqual(sent, ["first", "third"]);
-  assert.deepEqual(decisions, ["approved", "approved", "rejected"]);
+  assert.deepEqual(decisions, ["approved", "approved", "deleted", "rejected"]);
 });

@@ -163,6 +163,7 @@ export function heading(from: Point, to: Point) {
 export type Draft = { id: string; text: string };
 export type Snapshot = { first?: Draft; count: number; log?: PromptLog };
 export type Decision = "approved" | "rejected";
+export type Removal = Decision | "deleted";
 export type PromptRecord = {
   id?: string; number: number; text: string; status: Decision | "pending"; submittedAt: number; decidedAt: number | null;
 };

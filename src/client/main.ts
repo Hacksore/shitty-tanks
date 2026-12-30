@@ -614,7 +614,7 @@ async function hostQueue(body: object, signal?: AbortSignal): Promise<Snapshot> 
   return response.json();
 }
 
-function setupLog(review: (item: Draft, number?: number) => void) {
+function setupLog(review: (item: Draft, number?: number, deleting?: boolean) => void) {
   const dialog = promptDialog("auditDialog", "leaveAudit");
   const entries = get("auditEntries");
   const status = get("auditStatus");
@@ -652,7 +652,11 @@ function setupLog(review: (item: Draft, number?: number) => void) {
           const oldest = document.createElement("button");
           oldest.textContent = "Review oldest pending prompt";
           oldest.onclick = () => review(first);
-          entries.append(oldest);
+          const remove = document.createElement("button");
+          remove.className = "deletePrompt";
+          remove.textContent = "Delete oldest pending prompt";
+          remove.onclick = () => review(first, undefined, true);
+          entries.append(oldest, remove);
         }
       }
       for (const item of data.entries) {
@@ -670,7 +674,12 @@ function setupLog(review: (item: Draft, number?: number) => void) {
           const button = document.createElement("button");
           button.textContent = "Review";
           button.onclick = () => review({ id, text: item.text }, item.number);
-          card.append(button);
+          const remove = document.createElement("button");
+          remove.className = "deletePrompt";
+          remove.textContent = "Delete";
+          remove.setAttribute("aria-label", "Delete prompt #" + item.number);
+          remove.onclick = () => review({ id, text: item.text }, item.number, true);
+          card.append(button, remove);
         }
         card.append(label, date, text);
         entries.append(card);
@@ -684,6 +693,10 @@ function setupLog(review: (item: Draft, number?: number) => void) {
       if (!signal.aborted) refresh.disabled = more.disabled = false;
     }
   }
+  if (ownerPage) get("managePrompts").onclick = () => {
+    admin.hidePopover();
+    get("audit").click();
+  };
   get("audit").onclick = () => {
     release();
     dialog.showModal();
@@ -707,13 +720,18 @@ function setupLog(review: (item: Draft, number?: number) => void) {
   const draft = get("draft");
   const reviewStatus = get("reviewStatus");
   let reviewing: (Draft & { number?: number }) | undefined;
-  const refreshLog = setupLog((item, number) => {
+  const refreshLog = setupLog((item, number, deleting = false) => {
     if (!ownerPage || deciding) return;
     revision++;
     reviewing = { ...item, number };
-    write(get("reviewTitle"), number ? "Review prompt #" + number : "Review oldest prompt");
+    const title = number ? "prompt #" + number : "oldest pending prompt";
+    write(get("reviewTitle"), (deleting ? "Delete " : "Review ") + title);
+    get("approve").hidden = get("reject").hidden = deleting;
+    get("deletePrompt").hidden = !deleting;
     draft.textContent = item.text;
-    write(reviewStatus, item.text.length + " / 4000 characters · Queuing sends this entire prompt.");
+    write(reviewStatus, deleting
+      ? "This removes the prompt from the queue and public log without sending it to Codex. This cannot be undone."
+      : item.text.length + " / 4000 characters · Queuing sends this entire prompt.");
     dialog.showModal();
     draft.scrollTop = 0;
   });
@@ -729,7 +747,7 @@ function setupLog(review: (item: Draft, number?: number) => void) {
     receiptTimer = window.setTimeout(() => write(state, ""), 4000);
   }
 
-  async function reviewQueue(action: "list" | "approve" | "reject") {
+  async function reviewQueue(action: "list" | "approve" | "reject" | "delete") {
     if (!ownerPage || deciding) return;
     const decision = action !== "list";
     const item = dialog.open ? reviewing : undefined;
@@ -738,14 +756,14 @@ function setupLog(review: (item: Draft, number?: number) => void) {
     if (decision) {
       deciding = true;
       dialog.querySelectorAll("button").forEach(button => button.disabled = true);
-      write(reviewStatus, action === "approve" ? "Queuing prompt…" : "Rejecting…");
+      write(reviewStatus, action === "approve" ? "Queuing prompt…" : action === "delete" ? "Deleting…" : "Rejecting…");
     }
     try {
       const data = await hostQueue({ action, id: decision ? item?.id : undefined, number: item?.number });
       if (request !== revision) return;
       if (decision) {
         dialog.close();
-        const message = action === "approve" ? "Queued for Codex" : "Prompt rejected";
+        const message = action === "approve" ? "Queued for Codex" : action === "delete" ? "Prompt deleted" : "Prompt rejected";
         void refreshLog(message);
       } else if (item && dialog.open && (data.first?.id !== item.id || data.first.text !== item.text)) {
         dialog.close();
@@ -797,6 +815,7 @@ function setupLog(review: (item: Draft, number?: number) => void) {
   if (ownerPage) {
     dialog.oncancel = event => { if (deciding) event.preventDefault(); };
     get("approve").onclick = () => void reviewQueue("approve");
+    get("deletePrompt").onclick = () => void reviewQueue("delete");
     get("reject").onclick = () => void reviewQueue("reject");
     void reviewQueue("list");
     window.setInterval(() => { if (!document.hidden) void reviewQueue("list"); }, 2500);
