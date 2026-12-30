@@ -1,6 +1,6 @@
-import { createScene, pickupPad } from "./scene";
+import { createScene, pickupPlatforms } from "./scene";
 import { direction, project, span } from "./projection";
-import { canCollect, type PickupKind, ammoAt, magazineSize, reloadTime, arenaWidth, arenaHeight, maps, type Battlefield, type Point, heading, guideLength, type Play, cooldown, type Missile, type Pack, boosting, pickups, rechargeTime, teams, type Match, type Player, type Team } from "../protocol";
+import { canCollect, ammoAt, magazineSize, reloadTime, arenaWidth, arenaHeight, maps, type Battlefield, type Point, heading, guideLength, type Play, cooldown, type Missile, boosting, rechargeTime, teams, type Match, type Player, type Team } from "../protocol";
 import { createTank } from "./cursor";
 
 export const get = (id: string) => document.getElementById(id)!;
@@ -24,7 +24,9 @@ function layer(name: string) {
 }
 
 const world = createScene(get("field"));
-export function drawScene() {
+export function drawScene(me: Player | undefined, returns: number[], now: number, over: boolean, pointer?: Point) {
+  // Resolve lighting for new pads and player changes before their first visible frame.
+  if (me) paintPads(me, returns, now, over, pointer);
   // Compress the platform under the treads using interpolated tank positions.
   for (const { model: { group } } of pads) {
     if (!group.visible) continue;
@@ -86,19 +88,8 @@ const padInfo = {
   shield: ["Shield already active", "Block one missile"],
   boost: ["Boost full", "Refill boost"],
 };
-const pads: { point: Point; model: ReturnType<typeof pickupPad>; bolt?: number }[] = [];
-function addPad(point: Point, kind: PickupKind, bolt?: number) {
-  const model = pickupPad(world.scene, kind);
-  model.place(point);
-  pads.push({ point, model, bolt });
-}
-pickups.forEach((point, i) => addPad(point, "boost", i));
-
-export function renderPacks(points: Pack[]) {
-  // Health and shield pickups respawn at new positions. Reuse their shared geometry.
-  for (const { model } of pads.splice(pickups.length)) world.scene.remove(model.group);
-  for (const point of points) addPad(point, point.kind);
-}
+const { pads, sync: renderPacks } = pickupPlatforms(world.scene);
+export { renderPacks };
 
 const nearby = get("pickupStatus");
 const hover = layer("pickupTip");
@@ -148,8 +139,7 @@ function paintSlot(id: string, remaining: number, duration: number, active = fal
   write(slot.querySelector("span")!, active ? "NOW" : cooling ? countdown(remaining) : "READY");
 }
 
-export function paintHotbar(me: Player, returns: number[], now: number, over: boolean, pointer?: Point) {
-  paintPads(me, returns, now, over, pointer);
+export function paintHotbar(me: Player, now: number, over: boolean) {
   hotbar.hidden = over || !!me.spectating || !!me.dead;
   if (hotbar.hidden) return;
   const ammo = ammoAt(me, now);

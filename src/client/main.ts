@@ -378,7 +378,7 @@ function drawAim(now: number) {
   if (local && !local.player.dead && !local.player.spectating && match.phase === "live") {
     local.aim(pointer, match.map, now);
   }
-  drawScene();
+  drawScene(local?.player, returns, time(), match?.phase === "over", pointer);
   requestAnimationFrame(drawAim);
 }
 requestAnimationFrame(drawAim);
@@ -449,7 +449,7 @@ window.setInterval(() => {
   aim();
   const now = time();
   for (const view of players.values()) view.paint(now, match.phase === "live");
-  paintHotbar(local.player, returns, now, match.phase === "over", pointer);
+  paintHotbar(local.player, now, match.phase === "over");
   scoreboard(match, local.player, now);
 }, tick);
 

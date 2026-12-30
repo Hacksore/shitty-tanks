@@ -1,5 +1,5 @@
 import * as T from "three";
-import { arenaWidth as width, arenaHeight as depth, durability, type PickupKind, type Point, type Battlefield, type Block } from "../protocol.ts";
+import { arenaWidth as width, arenaHeight as depth, durability, pickups, type Pack, type PickupKind, type Point, type Battlefield, type Block } from "../protocol.ts";
 import { span, tilt } from "./projection.ts";
 
 const team = ["#59baff", "#ffe16b"];
@@ -173,7 +173,32 @@ halo.setAttribute("color", new T.Float32BufferAttribute(intensity, 3));
 const glows = new Map<string, T.MeshBasicMaterial>();
 const shieldFacet = emblem([[0,11],[8,8],[7,-3],[4,-8],[0,-11]]);
 
-export function pickupPad(scene: T.Scene, kind: PickupKind) {
+export function pickupPlatforms(scene: T.Scene) {
+  const pads: { point: Point; model: ReturnType<typeof pickupPad>; bolt?: number }[] = [];
+  function add(point: Point, kind: PickupKind, bolt?: number) {
+    const model = pickupPad(scene, kind);
+    model.place(point);
+    pads.push({ point, model, bolt });
+  }
+  pickups.forEach((point, i) => add(point, "boost", i));
+
+  // Pack positions are fixed until collection. Snapshots may repeat or reorder them.
+  function sync(points: Pack[]) {
+    const matches = (pad: typeof pads[number], point: Pack) =>
+      pad.model.kind === point.kind && pad.point.x === point.x && pad.point.y === point.y;
+    for (let i = pads.length - 1; i >= pickups.length; i--) {
+      if (points.some(point => matches(pads[i], point))) continue;
+      scene.remove(pads[i].model.group);
+      pads.splice(i, 1);
+    }
+    for (const point of points) {
+      if (!pads.some(pad => matches(pad, point))) add(point, point.kind);
+    }
+  }
+  return { pads, sync };
+}
+
+function pickupPad(scene: T.Scene, kind: PickupKind) {
   const group = new T.Group();
   scene.add(group);
   group.rotation.y = -Math.PI / 4;
@@ -205,12 +230,15 @@ export function pickupPad(scene: T.Scene, kind: PickupKind) {
     facet.position.y = 8.4;
     group.add(facet);
   }
+  let lit = true;
   return {
     group, kind,
     place(point: Point) {
       group.position.set((point.x - .5) * width, 0, (point.y - .5) * depth);
     },
     available(ready: boolean) {
+      if (lit === ready) return;
+      lit = ready;
       band.material = ready ? light : metal;
       glow.visible = rim.visible = ready;
       symbol.material = ready ? paint("#ffffff", false) : paint("#bed1df", false);
