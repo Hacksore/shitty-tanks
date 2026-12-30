@@ -62,55 +62,105 @@ function layoutNameplates() {
 
 // Draw in deck coordinates, then project once into the isometric camera.
 const fog = document.createElement("canvas");
-fog.width = fog.height = span / 2;
+fog.width = fog.height = span / 6;
 fog.id = "fog";
 fog.setAttribute("aria-hidden", "true");
 get("field").append(fog);
 const mask = fog.getContext("2d")!;
+// Blur the combined team light in world units before cutting it out of the
+// deck. This keeps the shoreline crisp and avoids seams between teammates.
+function lightBuffer() {
+  const canvas = document.createElement("canvas");
+  canvas.width = canvas.height = fog.width;
+  return canvas.getContext("2d")!;
+}
+const target = lightBuffer();
+const light = lightBuffer();
+const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
+if (!("filter" in mask)) fog.className = "soft";
 const rays = Array.from({ length: 160 }, (_, i) => {
   const angle = i * Math.PI / 80;
   return { x: Math.cos(angle) * visionRadius, y: Math.sin(angle) * visionRadius };
 });
 let lastVision = "";
+let lastFrame = 0;
+let changedAt = 0;
 let scouts: Point[] = [];
+
+function deckCoordinates(ctx: CanvasRenderingContext2D) {
+  ctx.save();
+  ctx.translate(fog.width / 2, fog.height / 2);
+  ctx.scale(fog.width / span, fog.height / span);
+  ctx.rotate(-Math.PI / 4);
+  ctx.translate(-arenaWidth / 2, -arenaHeight / 2);
+}
+
+function traceLight(map: Battlefield) {
+  target.clearRect(0, 0, fog.width, fog.height);
+  deckCoordinates(target);
+  const bounds = geometry(map).missileWalls;
+  for (const p of scouts) {
+    const x = p.x * arenaWidth, y = p.y * arenaHeight;
+    target.beginPath();
+    for (const ray of rays) {
+      const t = obstruction(p, ray.x / arenaWidth, ray.y / arenaHeight, bounds)?.at ?? 1;
+      target.lineTo(x + ray.x * t, y + ray.y * t);
+    }
+    target.closePath();
+    const falloff = target.createRadialGradient(x, y, visionRadius * .63, x, y, visionRadius);
+    falloff.addColorStop(0, "#000");
+    falloff.addColorStop(.25, "rgba(0,0,0,.89)");
+    falloff.addColorStop(.75, "rgba(0,0,0,.11)");
+    falloff.addColorStop(1, "#0000");
+    target.fillStyle = falloff;
+    target.fill();
+  }
+  target.restore();
+}
 
 function paintFog(me: Player | undefined, over: boolean) {
   fog.hidden = !me || !!me.spectating || over || !terrain;
-  if (fog.hidden || !terrain || !me) return;
+  if (fog.hidden || !terrain || !me) {
+    lastFrame = 0;
+    return;
+  }
   scouts = [];
   for (const plate of plates) {
     if (!plate.tag.hidden && plate.tag.dataset.team === String(me.team)) scouts.push(plate.center);
   }
   const key = scouts.map(p => Math.round(p.x * arenaWidth) + "," + Math.round(p.y * arenaHeight)).join(";");
-  if (key === lastVision) return;
-  lastVision = key;
+  const now = performance.now();
+  if (!lastFrame || key !== lastVision) {
+    traceLight(terrain);
+    lastVision = key;
+    changedAt = now;
+  } else if (lastFrame >= changedAt + 320) {
+    lastFrame = now;
+    return;
+  }
+
+  // Crossfade alpha masks without leaving a trail when a tank stops moving.
+  const snap = !lastFrame || now - changedAt >= 320 || reducedMotion.matches;
+  const blend = snap ? 1 : 1 - Math.exp(-(now - lastFrame) / 65);
+  lastFrame = now;
+  light.globalAlpha = blend;
+  light.globalCompositeOperation = "destination-out";
+  light.fillRect(0, 0, fog.width, fog.height);
+  light.globalCompositeOperation = "lighter";
+  light.drawImage(target.canvas, 0, 0);
+
   mask.clearRect(0, 0, fog.width, fog.height);
-  mask.save();
-  mask.translate(fog.width / 2, fog.height / 2);
-  mask.scale(.5, .5);
-  mask.rotate(-Math.PI / 4);
-  mask.translate(-arenaWidth / 2, -arenaHeight / 2);
-  mask.fillStyle = "#030a1b";
+  deckCoordinates(mask);
+  mask.fillStyle = "#071329";
   mask.fillRect(0, 0, arenaWidth, arenaHeight);
-  const bounds = geometry(terrain).missileWalls;
   for (const wall of terrain.walls) {
     if (wall.kind === "edge") mask.clearRect(wall.x, wall.y, wall.width, wall.height);
   }
+  mask.restore();
+  mask.save();
   mask.globalCompositeOperation = "destination-out";
-  for (const p of scouts) {
-    const x = p.x * arenaWidth, y = p.y * arenaHeight;
-    mask.beginPath();
-    for (const ray of rays) {
-      const t = obstruction(p, ray.x / arenaWidth, ray.y / arenaHeight, bounds)?.at ?? 1;
-      mask.lineTo(x + ray.x * t, y + ray.y * t);
-    }
-    mask.closePath();
-    const light = mask.createRadialGradient(x, y, visionRadius * .78, x, y, visionRadius);
-    light.addColorStop(0, "#000");
-    light.addColorStop(1, "#0000");
-    mask.fillStyle = light;
-    mask.fill();
-  }
+  mask.filter = "blur(5px)";
+  mask.drawImage(light.canvas, 0, 0);
   mask.restore();
 }
 
@@ -145,6 +195,7 @@ export function renderMap(map: Battlefield, reset: boolean) {
     get("combat").replaceChildren();
     get("incoming").textContent = "";
   }
+  if (reset) lastFrame = 0;
   lastVision = "reset";
   terrain = map;
   world.map(map, reset);
