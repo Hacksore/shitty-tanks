@@ -38,6 +38,8 @@ numbers, spaces, hyphens or underscores. The browser remembers your choice.
 
 By default, every round is **5v5**. Open a room alone to play alongside four bots against
 five bots. New arrivals replace bots, and bots take over disconnected players.
+Bots use A* to navigate around cover and recalculate routes as targets move
+or destructible walls break. They keep aiming at the opponent while turning.
 The top scoreboard shows survivors. Click Scoreboard or press **B** to
 toggle the live frag rankings. The player who lands the killing shot earns
 one frag. Frags stay with players across swaps and reset each round.

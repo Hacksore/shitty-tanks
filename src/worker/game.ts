@@ -1,3 +1,4 @@
+import { nextWaypoint } from "./pathfinding.ts";
 import { canCollect, geometry, spawnInset, spawnRows, durability, type Battlefield, type Block, ammoAt, canFire, magazineSize, reloadTime, maps, obstruction, maxHp, tankRadius, type Missile, type Pack, boosting, burstTime, rechargeTime, pickups, pickupTime, arenaWidth, arenaHeight, heading, keys, speed, tick, cooldown, roundTime, type Point, type Match, type Player, type Play, type Team } from "../protocol.ts";
 
 const empty: Battlefield = { index: 0, walls: [] };
@@ -66,7 +67,7 @@ function travel(p: Point, dx: number, dy: number, map: Battlefield) {
   return { x, y };
 }
 
-function move(p: Player, dx: number, dy: number, now: number, boost: boolean, map: Battlefield) {
+function move(p: Player, dx: number, dy: number, now: number, boost: boolean, map: Battlefield, limit = Infinity) {
   // A charge commits to its direction, giving opponents a chance to sidestep.
   if (boosting(p, now) && p.heading !== undefined) {
     dx = Math.cos(p.heading);
@@ -77,7 +78,7 @@ function move(p: Player, dx: number, dy: number, now: number, boost: boolean, ma
   const multiplier = activate || boosting(p, now) ? 2.75 : 1;
   // Preserve the old average bot speed without randomly dropping movement ticks.
   const pace = p.bot ? speed * .73 : speed;
-  const step = pace * multiplier * tick / 1000 / Math.hypot(dx, dy);
+  const step = Math.min(limit, pace * multiplier * tick / 1000) / Math.hypot(dx, dy);
   const { x, y } = travel(p, dx * step, dy * step, map);
   if (x === p.x && y === p.y) return false;
   if (activate) {
@@ -174,36 +175,33 @@ export function start(players: Player[], now: number, map: Battlefield = empty):
 
 export function advanceBot(bot: Player, roster: Player[], now: number, map: Battlefield = empty) {
   if (bot.dead || bot.spectating) return false;
-  let dx = 0, dy = 0, distance = Infinity;
-  for (const rival of roster) {
-    if (rival.team === bot.team || rival.dead || rival.spectating) continue;
-    const x = (rival.x - bot.x) * arenaWidth, y = (rival.y - bot.y) * arenaHeight;
-    const d = Math.hypot(x, y);
-    if (d >= distance) continue;
-    distance = d;
-    dx = x;
-    dy = y;
+  const rivals = roster.filter(p => p.team !== bot.team && !p.dead && !p.spectating);
+  const range = (p: Point) => Math.hypot((p.x - bot.x) * arenaWidth, (p.y - bot.y) * arenaHeight);
+  rivals.sort((a, b) => range(a) - range(b));
+  let target: Player | undefined;
+  for (const rival of rivals) {
+    const waypoint = nextWaypoint(map, bot, rival);
+    if (!waypoint) continue;
+    bot.aim = heading(bot, rival);
+    if (waypoint !== rival) {
+      // Follow verified segments exactly, without overshooting short corner turns.
+      return move(bot, (waypoint.x - bot.x) * arenaWidth, (waypoint.y - bot.y) * arenaHeight,
+        now, false, map, range(waypoint));
+    }
+    target = rival;
+    break;
   }
-  if (!Number.isFinite(distance)) return false;
-  bot.aim = Math.atan2(dy, dx);
-  const block = obstruction(bot, dx / arenaWidth, dy / arenaHeight, geometry(map).tankWalls);
-  const retreat = !block && distance < 135;
-  if (block && !retreat) {
-    // Follow the obstructing face toward the shorter detour.
-    const { left, right, top, bottom } = block.wall;
-    const goLeft = 2 * bot.x + dx / arenaWidth < left + right;
-    const goUp = 2 * bot.y + dy / arenaHeight < top + bottom;
-    dx = ((block.vertical ? dx > 0 : goLeft) ? left - .015 : right + .015) * arenaWidth - bot.x * arenaWidth;
-    dy = ((block.vertical ? goUp : dy > 0) ? top - .02 : bottom + .02) * arenaHeight - bot.y * arenaHeight;
-  }
-  const turn = Math.atan2(dy, dx) + (retreat ? Math.PI :
-    !block && distance < 340 ? 1.35 : !block ? .72 * Math.sin(now / 600 + Number(bot.id.slice(1)) * 2) : 0);
+  if (!target) return false;
+  const distance = range(target);
+  const retreat = distance < 135;
+  const turn = heading(bot, target) + (retreat ? Math.PI :
+    distance < 340 ? 1.35 : .72 * Math.sin(now / 600 + Number(bot.id.slice(1)) * 2));
   // Steer continuously instead of flipping between adjacent WASD directions.
   const facing = bot.heading ?? turn;
   const delta = Math.atan2(Math.sin(turn - facing), Math.cos(turn - facing));
   let angle = facing + Math.max(-.65, Math.min(.65, delta));
-  if (!block && !retreat && obstruction(bot, 48 * Math.cos(angle) / arenaWidth, 48 * Math.sin(angle) / arenaHeight, geometry(map).tankWalls)) {
-    angle = Math.atan2(dy, dx);
+  if (!retreat && obstruction(bot, 48 * Math.cos(angle) / arenaWidth, 48 * Math.sin(angle) / arenaHeight, geometry(map).tankWalls)) {
+    angle = heading(bot, target);
   }
   return move(bot, Math.cos(angle), Math.sin(angle), now, false, map);
 }
