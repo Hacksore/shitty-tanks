@@ -1,6 +1,6 @@
 import { createScene, pickupPlatforms } from "./scene";
 import { direction, project, span } from "./projection";
-import { canCollect, ammoAt, magazineSize, reloadTime, arenaWidth, arenaHeight, maps, type Battlefield, type Point, heading, guideLength, type Play, cooldown, type Missile, boosting, rechargeTime, teams, type Match, type Player, type Team } from "../protocol";
+import { maxHp, canCollect, ammoAt, magazineSize, reloadTime, arenaWidth, arenaHeight, maps, type Battlefield, type Point, heading, guideLength, type Play, cooldown, type Missile, boosting, rechargeTime, teams, type Match, type Player, type Team } from "../protocol";
 import { createTank } from "./cursor";
 
 export const get = (id: string) => document.getElementById(id)!;
@@ -201,12 +201,19 @@ export function impactEffect(play: Play, victim?: Player, self = false) {
 export function avatar(player: Player, local = false) {
   const tag = layer("tag");
   tag.classList.toggle("bot", !!player.bot);
+  const plate = document.createElement("div");
+  plate.className = "nameplate";
+  const name = document.createElement("span");
+  name.className = "playerName";
   const health = document.createElement("div");
   health.className = "health";
+  const segments = Array.from({ length: maxHp }, () => document.createElement("i"));
+  health.append(...segments);
   const timer = document.createElement("div");
   timer.className = "reloadTimer";
   timer.hidden = true;
-  tag.append(health, timer);
+  plate.append(timer, name, health);
+  tag.append(plate);
   const guide = local ? document.createElement("div") : undefined;
   if (guide) {
     guide.className = "aimGuide";
@@ -257,9 +264,12 @@ export function avatar(player: Player, local = false) {
         write(timer, "RELOAD " + countdown(remaining));
         timer.style.setProperty("--progress", String(Math.max(0, 1 - remaining / reloadTime)));
       }
-      health.style.setProperty("--hp", String(p.hp));
-      const label = p.name + (p.bot ? " · BOT" : "");
-      if (tag.dataset.label !== label) tag.dataset.label = label;
+      if (health.dataset.hp !== String(p.hp)) {
+        health.dataset.hp = String(p.hp);
+        health.setAttribute("aria-label", p.hp + " of " + maxHp + " HP");
+        segments.forEach((segment, i) => segment.classList.toggle("filled", i < p.hp));
+      }
+      write(name, p.name + (p.bot ? " · BOT" : ""));
     },
     remove() {
       tag.remove();
