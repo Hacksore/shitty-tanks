@@ -40,8 +40,9 @@ test("boost consumes a full charge and cannot repeat until charged", () => {
 
 test("a bolt refills one crossing player, skips full bars and returns after eight seconds", () => {
   const returns = pickups.map(() => 0);
-  const from = { x: .5 - 24 / arenaWidth, y: .5 };
+  const from = { x: pickups[0].x - 24 / arenaWidth, y: pickups[0].y };
   const a = player("1", 0, from.x), b = player("2", 1, from.x);
+  a.y = b.y = from.y;
   advance(a, keys.KeyD, 100, true);
   advance(b, keys.KeyD, 100, true);
   assert.ok(collect(a, from, returns, 100));

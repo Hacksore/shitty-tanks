@@ -279,6 +279,9 @@ function updateRoom(update: Update) {
       }
       if (!relocated && !p.spectating && match.phase === "live") {
         const before = view.player;
+        if (self && !before.spectating && p.heavy && !before.heavy) {
+          play("refill", .9);
+        }
         if (self && !before.spectating && p.shield && !before.shield) {
           flash("Shield up · Blocks one missile");
           play("refill", .85);
@@ -287,7 +290,7 @@ function updateRoom(update: Update) {
           flash("+1 HP");
           play("refill", .85);
         }
-        if (p.ready && p.ready !== before.ready) play("fire", self ? .75 : .17);
+        if (p.ready && p.ready !== before.ready) play(before.heavy ? "launch" : "fire", self ? .75 : .17);
         const burstStarted = p.burstUntil && p.burstUntil !== before.burstUntil;
         if (burstStarted) play("boost", self ? 1 : .21);
         if (self && !p.refillAt && ((before.refillAt ?? 0) > update.now || burstStarted)) {
@@ -314,6 +317,7 @@ function updateRoom(update: Update) {
         const me = local?.player;
         const self = !!target && target === me?.id;
         impactEffect(event, victim, self);
+        if (event.detonation) play("blast", actor === me?.id ? 1 : .6);
         if (event.reflected) play("deflect", .25);
         if (!victim || !me) continue;
         const involved = self || actor === me.id;

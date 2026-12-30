@@ -153,11 +153,13 @@ function emblem(points: number[][]) {
 const symbols = {
   medkit: emblem([[-5,15],[5,15],[5,5],[14,5],[14,-5],[5,-5],[5,-15],[-5,-15],[-5,-5],[-14,-5],[-14,5],[-5,5]]),
   shield: emblem([[0,16],[13,11],[11,-4],[7,-11],[0,-17],[-7,-11],[-11,-4],[-13,11]]),
+  heavy: emblem([[0,18],[6,10],[6,-3],[12,-10],[12,-15],[4,-11],[3,-16],[-3,-16],[-4,-11],[-12,-15],[-12,-10],[-6,-3],[-6,10]]),
   boost: emblem([[-2,17],[12,17],[3,4],[13,4],[-9,-18],[-4,-3],[-13,-3]]),
 };
 const padColors = {
   medkit: ["#ff6385", "#a42145"],
   shield: ["#71edff", "#0879ad"],
+  heavy: ["#ffac28", "#b63c09"],
   boost: ["#74ffba", "#137353"],
 };
 const skirt = new T.CylinderGeometry(.46, .5, 1, 12);
@@ -174,13 +176,13 @@ const glows = new Map<string, T.MeshBasicMaterial>();
 const shieldFacet = emblem([[0,11],[8,8],[7,-3],[4,-8],[0,-11]]);
 
 export function pickupPlatforms(scene: T.Scene) {
-  const pads: { point: Point; model: ReturnType<typeof pickupPad>; bolt?: number }[] = [];
-  function add(point: Point, kind: PickupKind, bolt?: number) {
+  const pads: { point: Point; model: ReturnType<typeof pickupPad>; slot?: number }[] = [];
+  function add(point: Point, kind: PickupKind, slot?: number) {
     const model = pickupPad(scene, kind);
     model.place(point);
-    pads.push({ point, model, bolt });
+    pads.push({ point, model, slot });
   }
-  pickups.forEach((point, i) => add(point, "boost", i));
+  pickups.forEach((point, i) => add(point, point.kind, i));
 
   // Pack positions are fixed until collection. Snapshots may repeat or reorder them.
   function sync(points: Pack[]) {
@@ -202,6 +204,7 @@ function pickupPad(scene: T.Scene, kind: PickupKind) {
   const group = new T.Group();
   scene.add(group);
   group.rotation.y = -Math.PI / 4;
+  if (kind === "heavy") group.scale.set(1.3, 1, 1.3);
   const [accent, enamel] = padColors[kind];
   const light = paint(accent, false);
   const metal = paint("#475b72");
@@ -224,6 +227,10 @@ function pickupPad(scene: T.Scene, kind: PickupKind) {
   const symbol = new T.Mesh(symbols[kind], paint("#ffffff", false));
   symbol.position.y = 8.2;
   group.add(symbol);
+  if (kind === "heavy") {
+    symbol.rotation.y = -Math.PI / 4;
+    part(group, paint("#a32d0c", false), 3, 10.4, -3, 6, 1, 6, cylinder);
+  }
   if (kind === "shield") {
     // A darker facet makes the shield distinct from the circular inset.
     const facet = new T.Mesh(shieldFacet, paint("#48c8ff", false));
@@ -264,13 +271,20 @@ export function tankModel(local: boolean) {
   part(turret, dark, -2, 23, 0, 11, 2, 11, cylinder);
   part(turret, color, 19, 18, 0, 24, 6, 6);
   part(turret, dark, 30, 18, 0, 7, 9, 9);
+  const launcher = new T.Group();
+  turret.add(launcher);
+  launcher.visible = false;
+  part(launcher, paint("#ff810c"), 24, 18, 0, 26, 13, 13);
+  part(launcher, paint("#ffdf58", false), 32, 18, 0, 6, 15, 15);
+  part(launcher, dark, 38, 18, 0, 4, 11, 11);
+  part(launcher, paint("#fff292", false), 40, 18, 0, 1, 7, 7);
   if (local) {
     const marker = new T.Mesh(ring, paint("#ffffff", false));
     marker.rotation.x = -Math.PI / 2;
     marker.position.y = .5;
     root.add(marker);
   }
-  return { root, hull, turret, color, team(i: number) {
+  return { root, hull, turret, launcher, color, team(i: number) {
     color.color.set(local ? (i ? "#ff903d" : "#ed8aff") : team[i]);
   }};
 }

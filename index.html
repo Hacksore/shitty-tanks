@@ -25,6 +25,13 @@
     transition: left 50ms linear, top 50ms linear; }
   .missile::before { content: ""; position: absolute; right: 100%; top: 16%; width: 3cqw; height: 68%;
     background: linear-gradient(90deg,transparent,currentColor,#fff); clip-path: polygon(0 50%,100% 0,100% 100%); }
+  .missile.heavyRocket { width: 2.5cqw; height: .94cqw; border-radius: 12% 65% 65% 12%;
+    background: linear-gradient(90deg,#fff8aa 10%,#e0420d 10% 22%,#ffb21e 22% 49%,#fff9d7 49% 62%,#ff6418 62%);
+    box-shadow: 0 0 .75cqw #ff7316, inset 0 -.22cqw #9e330980; }
+  .heavyRocket::before { top: 0; height: 100%; width: 5cqw;
+    background: linear-gradient(90deg,transparent,#ff4812 50%,#ffda45 80%,white); }
+  .heavyRocket::after { content: ""; position: absolute; inset: -45% 55% -45% -12%;
+    background: #ffdf66; clip-path: polygon(0 0,100% 26%,100% 74%,0 100%,25% 50%); }
   html:not(.connected) .game { visibility: hidden; }
   [data-team="0"] { color: var(--volt); --mark: "■ "; }
   [data-team="1"] { color: var(--ember); --mark: "▲ "; }
@@ -133,6 +140,8 @@
     #combat div:nth-child(n+3) { display:none; }
   }
   .tag.shielded .health { box-shadow: 0 0 0 1px #75f6ff; }
+  #heavyStatus { width: fit-content; margin: 0 auto 5px; padding: 4px 10px; border-radius: 5px;
+    background: #361c07; border: 1px solid #ff9928; color: #ffdb72; font-weight: bold; letter-spacing: 1px; }
   #pickupStatus { display: block; margin-bottom: 6px; color: #d5e1ef; font-weight: bold; }
   #pickupStatus:empty { display: none; }
   #hint { font: 650 14px system-ui; }
@@ -202,6 +211,22 @@
   .wreck i { height: .32cqw; width: 2cqw; }
   .wreck i:nth-child(4n) { background: #291d22; border: 1px solid #fda259; width: .65cqw; height: .65cqw; border-radius: 1px; }
   .wreck i:nth-child(5n) { background: #483c42; box-shadow: none; border: 0; border-radius: 50%; animation-name: smoke; }
+  .heavyBlast { --heat: #ff7616; z-index: 7; }
+  .heavyBlast::before { background: radial-gradient(white 8%,#fff67b 22%,#ff8d15 44%,#f43b0f88 62%,transparent 72%);
+    animation: detonate .46s ease-out both; }
+  .heavyBlast::after { border: .25cqw solid #ffde53; animation: detonate .68s ease-out both; }
+  .heavyBlast i { width: .48cqw; height: .62cqw; left: -.24cqw; border-radius: 0;
+    color: #ffe969; animation-name: shrapnel; }
+  .heavyBlast i:nth-child(even) { color: #ff5714; height: .24cqw; width: 1.15cqw; }
+  @keyframes detonate {
+    from { transform: scale(.12); }
+    55% { transform: scale(1); opacity: 1; }
+    to { transform: scale(1); opacity: 0; }
+  }
+  @keyframes shrapnel {
+    from { transform: rotate(var(--angle)); }
+    to { transform: rotate(var(--angle)) translateX(var(--range)) rotate(240deg) scale(.25); opacity: 0; }
+  }
   @keyframes blast { from { transform: scale(.12); } to { transform: scale(2.8); opacity: 0; } }
   @keyframes fireball {
     0% { transform: scale(.25); }
@@ -368,6 +393,7 @@
 <div class="game" id="notice" role="status"></div>
 <footer class="game">
 <span id="pickupStatus" role="status"></span>
+<div id="heavyStatus" role="status" hidden>HEAVY ROCKET · NEXT SHOT</div>
 <div id="playerHud">
 <div id="hint"></div>
 <div id="hotbar" role="group" aria-label="Ammo and abilities" hidden>

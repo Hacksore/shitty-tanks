@@ -81,6 +81,14 @@ Tap Shift while moving to boost at 2.75× speed for 200 ms in a straight line.
 Boost recharges in five seconds. Collect a lightning bolt to refill instantly.
 Each bolt returns after eight seconds.
 
+The gold pad at the center equips one **Heavy Rocket** and recharges in 20
+seconds. A gold launcher and HUD indicator mark your next shot. It uses one
+round from your magazine and stays loaded through a reload. Direct hits and
+blasts within 36 units deal 3 damage, falling to 2 within 52 and 1 within 72
+(less than two tank widths). The blast only affects enemies. Shields absorb
+the hit, cover stops splash, and purple reflectors still bank the rocket.
+Heavy rounds do not stack and are lost on elimination or round reset.
+
 The top-right feed only shows eliminations involving a human. Your own death
 triggers a glowing center alert and screen shake (unless reduced motion is on).
 Only you hear your double and triple kills, with up to six seconds between

@@ -1,5 +1,5 @@
 import { nextWaypoint } from "./pathfinding.ts";
-import { canCollect, geometry, spawnInset, spawnRows, durability, type Battlefield, type Block, ammoAt, canFire, magazineSize, reloadTime, maps, obstruction, maxHp, tankRadius, type Missile, type Pack, boosting, burstTime, rechargeTime, pickups, pickupTime, arenaWidth, arenaHeight, heading, keys, speed, tick, cooldown, roundTime, type Point, type Match, type Player, type Play, type Team } from "../protocol.ts";
+import { blastRadius, heavyRespawn, canCollect, geometry, spawnInset, spawnRows, durability, type Battlefield, type Block, ammoAt, canFire, magazineSize, reloadTime, maps, obstruction, maxHp, tankRadius, type Missile, type Pack, boosting, burstTime, rechargeTime, pickups, pickupTime, arenaWidth, arenaHeight, heading, keys, speed, tick, cooldown, roundTime, type Point, type Match, type Player, type Play, type Team } from "../protocol.ts";
 
 const empty: Battlefield = { index: 0, walls: [] };
 
@@ -184,11 +184,15 @@ export class PowerUps {
 }
 
 export function collect(p: Player, from: Point, returns: number[], now: number) {
-  if (!canCollect(p, "boost", now)) return false;
   for (const [i, pickup] of pickups.entries()) {
-    if (returns[i] > now || !crosses(p, from, pickup)) continue;
-    returns[i] = now + pickupTime;
-    delete p.refillAt;
+    if (returns[i] > now || !canCollect(p, pickup.kind, now) || !crosses(p, from, pickup)) continue;
+    if (pickup.kind === "heavy") {
+      p.heavy = true;
+      returns[i] = now + heavyRespawn;
+    } else {
+      delete p.refillAt;
+      returns[i] = now + pickupTime;
+    }
     return true;
   }
   return false;
@@ -206,6 +210,7 @@ export function start(players: Player[], now: number, map: Battlefield = empty):
     delete p.refillAt;
     delete p.burstUntil;
     delete p.dead;
+    delete p.heavy;
     delete p.ready;
     delete p.shield;
     delete p.reloadUntil;
@@ -276,11 +281,13 @@ export function reload(p: Player, now: number) {
 
 export function fire(p: Player, id: number, now: number): Missile | undefined {
   if (!canFire(p, now)) return;
+  const heavy = p.heavy;
+  delete p.heavy;
   p.ammo = ammoAt(p, now) - 1;
   if (!p.ammo) p.reloadUntil = now + reloadTime;
   else delete p.reloadUntil;
   p.ready = now + (p.bot ? 1450 : cooldown);
-  return { id, actor: p.id, name: p.name, team: p.team, x: p.x, y: p.y,
+  return { id, heavy, actor: p.id, name: p.name, team: p.team, x: p.x, y: p.y,
     angle: p.aim ?? p.heading ?? (p.team ? Math.PI : 0) };
 }
 
@@ -303,7 +310,7 @@ function traceMissile(m: Missile, map: Battlefield, players: Player[], previous:
     let at = cover?.at ?? Infinity;
     let target: Player | undefined;
     for (const p of players) {
-      if (p.team === m.team || p.dead || p.spectating) continue;
+      if (p.team === m.team || p.id === m.actor || p.dead || p.spectating) continue;
       const start = previous.get(p);
       const from = start && remaining < 1 ? {
         x: p.x + (start.x - p.x) * remaining, y: p.y + (start.y - p.y) * remaining,
@@ -338,27 +345,53 @@ export function simulate(match: Match, players: Player[], previous: Map<Player, 
       continue;
     }
     const { target, cover } = collision;
-    if (!target && cover && cover.wall.block.hp !== null) cover.wall.block.hp--;
-    const blocked = target?.shield;
-    if (target && target.id !== m.actor) {
+    const event = { actor: m.actor, name: m.name, team: m.team, angle: m.angle, hit: { x: m.x, y: m.y } };
+    if (m.heavy) plays.push({ ...event, detonation: true });
+    else if (!target) plays.push(event);
+
+    // Count accuracy per shot, but damage and eliminations per victim.
+    let counted = false;
+    for (const victim of players) {
+      if (victim.dead || victim.spectating || victim.team === m.team || victim.id === m.actor) continue;
+      let angle = m.angle;
+      let damage = 1;
+      if (m.heavy) {
+        const dx = victim.x - m.x, dy = victim.y - m.y;
+        const range = Math.hypot(dx * arenaWidth, dy * arenaHeight);
+        if (victim !== target) {
+          if (range > blastRadius || obstruction(victim, -dx, -dy, geometry(match.map).missileWalls)) continue;
+          angle = heading(m, victim);
+        }
+        damage = victim === target || range <= 36 ? maxHp : range <= 52 ? 2 : 1;
+      } else if (victim !== target) continue;
+
       const stats = statsFor(match, m.actor);
-      stats.hits++;
-      if (!blocked) stats.damage++;
+      if (!counted) stats.hits++;
+      counted = true;
+      const blocked = victim.shield;
+      if (blocked) delete victim.shield;
+      else {
+        damage = Math.min(damage, victim.hp);
+        stats.damage += damage;
+        victim.hp -= damage;
+        if (!victim.hp) {
+          victim.dead = true;
+          delete victim.heavy;
+          match.alive[victim.team]--;
+          match.frags[m.actor] = (match.frags[m.actor] ?? 0) + 1;
+        } else {
+          const push = pushes.get(victim) ?? { x: 0, y: 0 };
+          push.x += Math.cos(angle) * 14;
+          push.y += Math.sin(angle) * 14;
+          pushes.set(victim, push);
+        }
+      }
+      plays.push({ ...event, angle, target: victim.id, blocked, hp: victim.hp,
+        hit: victim === target ? event.hit : { x: victim.x, y: victim.y },
+        teamWipe: victim.dead && match.alive[victim.team] === 0 });
     }
-    if (target && blocked) delete target.shield;
-    else if (target && --target.hp === 0) {
-      target.dead = true;
-      match.alive[target.team]--;
-      if (m.actor !== target.id) match.frags[m.actor] = (match.frags[m.actor] ?? 0) + 1;
-    }
-    if (target && !target.dead && !blocked) {
-      const push = pushes.get(target) ?? { x: 0, y: 0 };
-      push.x += Math.cos(m.angle) * 14;
-      push.y += Math.sin(m.angle) * 14;
-      pushes.set(target, push);
-    }
-    plays.push({ angle: m.angle, actor: m.actor, name: m.name, team: m.team, target: target?.id,
-      teamWipe: target?.dead && match.alive[target.team] === 0, blocked, hp: target?.hp, hit: { x: m.x, y: m.y } });
+    // Cover still protects the far side on the shot that destroys it.
+    if (!target && cover && cover.wall.block.hp !== null) cover.wall.block.hp--;
   }
   // Resolve the whole volley against the same movement paths before applying recoil.
   for (const [tank, push] of pushes) {

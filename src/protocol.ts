@@ -7,10 +7,13 @@ export const tankRadius = 20;
 export const burstTime = 200;
 export const rechargeTime = 5000;
 export const pickupTime = 8000;
+export const heavyRespawn = 20_000;
+export const blastRadius = 72;
 export const pickups = [
-  { x: .22, y: .28 }, { x: .78, y: .28 }, { x: .5, y: .5 },
-  { x: .22, y: .72 }, { x: .78, y: .72 },
-];
+  { x: .22, y: .28, kind: "boost" }, { x: .78, y: .28, kind: "boost" },
+  { x: .5, y: .5, kind: "heavy" },
+  { x: .22, y: .72, kind: "boost" }, { x: .78, y: .72, kind: "boost" },
+] as const;
 export function boosting(p: Player, now: number) {
   return (p.burstUntil ?? 0) > now;
 }
@@ -26,12 +29,13 @@ export type Point = { x: number; y: number };
 export type Pack = Point & { kind: "medkit" | "shield" };
 export type Player = Point & {
   id: string; name: string; hp: number; shield?: boolean; aim?: number; team: Team; spectating?: boolean;
-  ammo: number; reloadUntil?: number;
+  heavy?: boolean; ammo: number; reloadUntil?: number;
   burstUntil?: number; refillAt?: number; heading?: number; bot?: boolean; dead?: boolean; ready?: number;
 };
-export type PickupKind = Pack["kind"] | "boost";
+export type PickupKind = Pack["kind"] | typeof pickups[number]["kind"];
 export function canCollect(p: Player, kind: PickupKind, now: number) {
   if (p.dead || p.spectating) return false;
+  if (kind === "heavy") return !p.heavy;
   if (kind === "shield") return !p.shield;
   if (kind === "medkit") return p.hp < maxHp;
   return (p.refillAt ?? 0) > now;
@@ -54,8 +58,8 @@ export type Match = {
   map: Battlefield; frags: Record<string, number>; stats: Record<string, CombatStats>; results?: Result[];
   phase: "live" | "over"; ends: number; alive: [number, number];
 };
-export type Missile = Point & { id: number; actor: string; name: string; team: Team; angle: number; bounces?: number };
-export type Play = { actor: string; name: string; team: Team; target?: string; hit: Point; angle: number; reflected?: boolean; blocked?: boolean; hp?: number; teamWipe?: boolean };
+export type Missile = Point & { id: number; actor: string; name: string; team: Team; angle: number; heavy?: boolean; bounces?: number };
+export type Play = { actor: string; name: string; team: Team; target?: string; hit: Point; angle: number; detonation?: boolean; reflected?: boolean; blocked?: boolean; hp?: number; teamWipe?: boolean };
 export type Update =
   | { type: "welcome"; id: string; players: Player[]; missiles: Missile[]; match: Match; now: number; packs: Pack[]; returns: number[] }
   | { type: "match"; restarted?: boolean; players: Player[]; missiles: Missile[]; match: Match; now: number; packs: Pack[]; returns: number[]; plays?: Play[] }

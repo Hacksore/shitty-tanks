@@ -1,6 +1,6 @@
 import { createScene, pickupPlatforms } from "./scene";
-import { direction, project, span } from "./projection";
-import { maxHp, canCollect, ammoAt, magazineSize, reloadTime, arenaWidth, arenaHeight, maps, type Battlefield, type Point, heading, guideLength, type Play, cooldown, type Missile, boosting, rechargeTime, teams, type Match, type Player, type Team } from "../protocol";
+import { direction, project, span, tilt } from "./projection";
+import { blastRadius, maxHp, canCollect, ammoAt, magazineSize, reloadTime, arenaWidth, arenaHeight, maps, type Battlefield, type Point, heading, guideLength, type Play, cooldown, type Missile, boosting, rechargeTime, teams, type Match, type Player, type Team } from "../protocol";
 import { createTank } from "./cursor";
 
 export const get = (id: string) => document.getElementById(id)!;
@@ -122,6 +122,7 @@ export function announceDeath(event: Play, victim: Player, me: Player, shooterBo
 const padInfo = {
   medkit: ["Health full", "Restore 1 HP"],
   shield: ["Shield already active", "Block one missile"],
+  heavy: ["Heavy rocket already loaded", "Heavy rocket · One lethal shot + splash"],
   boost: ["Boost full", "Refill boost"],
 };
 const { pads, sync: renderPacks } = pickupPlatforms(world.scene);
@@ -137,8 +138,8 @@ function paintPads(me: Player, returns: number[], now: number, over: boolean, po
   let closest = 76;
   let message = "";
   let hovered = "";
-  for (const { point, model, bolt } of pads) {
-    model.group.visible = !over && (bolt === undefined || !(returns[bolt] > now));
+  for (const { point, model, slot } of pads) {
+    model.group.visible = !over && (slot === undefined || !(returns[slot] > now));
     if (!model.group.visible) continue;
     const ready = !playing || canCollect(me, model.kind, now);
     model.available(ready);
@@ -170,6 +171,7 @@ function paintSlot(id: string, remaining: number, duration: number, active = fal
 
 export function paintHotbar(me: Player, now: number, over: boolean) {
   hotbar.hidden = over || !!me.spectating || !!me.dead;
+  get("heavyStatus").hidden = hotbar.hidden || !me.heavy;
   if (hotbar.hidden) return;
   get("shieldStatus").toggleAttribute("hidden", !me.shield);
   const ammo = ammoAt(me, now);
@@ -194,7 +196,7 @@ export function renderMissiles(missiles: Missile[]) {
   for (const m of missiles) {
     let node = projectiles.get(m.id);
     if (!node) {
-      node = layer("missile");
+      node = layer(m.heavy ? "missile heavyRocket" : "missile");
       node.dataset.team = String(m.team);
       projectiles.set(m.id, node);
     }
@@ -203,7 +205,25 @@ export function renderMissiles(missiles: Missile[]) {
   }
 }
 
+function heavyImpact(hit: Point) {
+  const blast = layer("burst heavyBlast");
+  place(blast, hit);
+  blast.style.setProperty("--radius", blastRadius / span * 100 + "cqw");
+  blast.style.transform = `scaleY(${tilt})`;
+  if (!matchMedia("(prefers-reduced-motion: reduce)").matches) {
+    for (let i = 0; i < 36; i++) {
+      const shard = document.createElement("i");
+      shard.style.setProperty("--angle", (i * 10 + Math.random() * 6) + "deg");
+      shard.style.setProperty("--range", (2 + Math.random() * 3.5) + "cqw");
+      shard.style.animationDuration = (350 + Math.random() * 350) + "ms";
+      blast.append(shard);
+    }
+  }
+  window.setTimeout(() => blast.remove(), 750);
+}
+
 export function impactEffect(play: Play, victim?: Player, self = false) {
+  if (play.detonation) return heavyImpact(play.hit);
   const lethal = play.hp === 0;
   const center = lethal && victim ? victim : play.hit;
   const burst = layer("burst " + (lethal ? "wreck" : play.reflected ? "reflection" : play.blocked ? "deflect" : victim ? "strike" : "ricochet"));

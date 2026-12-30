@@ -106,6 +106,7 @@ export function createTank(local: boolean, tag: HTMLElement, world: ReturnType<t
     move(p: Player, snap = false, serverTime = 0) {
       tag.hidden = !!p.spectating || !!p.dead;
       model.root.visible = !tag.hidden;
+      model.launcher.visible = !!p.heavy;
       if (tag.hidden || snap) clear();
       if (tag.hidden) return;
       const angle = p.heading ?? 0;
