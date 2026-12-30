@@ -58,9 +58,12 @@ function paintMinimap(me?: Player) {
   if (!me || mini.hidden) return;
   const { width, height } = mini;
   radar.clearRect(0, 0, width, height);
-  radar.fillStyle = "#648ba2";
-  radar.fill(deck);
-  radar.drawImage(fog, 0, 0, width, height);
+  radar.save();
+  radar.clip(deck);
+  radar.fillStyle = "#14263c";
+  radar.fillRect(0, 0, width, height);
+  radar.drawImage(miniLight.canvas, 0, 0, width, height);
+  radar.restore();
   radar.lineWidth = 2;
   radar.strokeStyle = "#648ba2";
   radar.stroke(deck);
@@ -125,13 +128,31 @@ overlay.append(fog);
 const mask = fog.getContext("2d")!;
 // Blur the combined team light in world units before cutting it out of the
 // deck. This keeps the shoreline crisp and avoids seams between teammates.
-function lightBuffer() {
+function lightBuffer(size = fog.width) {
   const canvas = document.createElement("canvas");
-  canvas.width = canvas.height = fog.width;
+  canvas.width = canvas.height = size;
   return canvas.getContext("2d")!;
 }
 const target = lightBuffer();
 const light = lightBuffer();
+// Soften the shared vision mask at minimap scale. On browsers without canvas
+// filters, downsample further and let interpolation smooth the enlarged mask.
+const miniLight = lightBuffer("filter" in mask ? 64 : 14);
+miniLight.imageSmoothingQuality = "high";
+function updateMiniLight() {
+  const size = miniLight.canvas.width;
+  miniLight.clearRect(0, 0, size, size);
+  miniLight.save();
+  miniLight.filter = "blur(3px)";
+  miniLight.drawImage(light.canvas, 0, 0, size, size);
+  miniLight.restore();
+  miniLight.save();
+  miniLight.globalCompositeOperation = "source-in";
+  miniLight.fillStyle = "#719eb8";
+  miniLight.fillRect(0, 0, size, size);
+  miniLight.restore();
+}
+
 const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
 if (!("filter" in mask)) fog.className = "soft";
 const rays = Array.from({ length: 160 }, (_, i) => {
@@ -204,6 +225,7 @@ function paintFog(me: Player | undefined, over: boolean) {
   light.fillRect(0, 0, fog.width, fog.height);
   light.globalCompositeOperation = "lighter";
   light.drawImage(target.canvas, 0, 0);
+  if (view.size < 1) updateMiniLight();
 
   mask.clearRect(0, 0, fog.width, fog.height);
   deckCoordinates(mask);
