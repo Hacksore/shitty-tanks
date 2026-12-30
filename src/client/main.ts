@@ -1,7 +1,7 @@
 import { unproject, worldKeys } from "./projection";
 import type { Effect } from "./sound";
 import { drawScene, follow, announceDeath, leaderboard, avatar, renderPacks, renderMissiles, renderMap, impactEffect, paintHotbar, get, log, scoreboard, write } from "./arena";
-import { maps, gateLanes, botModes, type Decision, canFire, heading, type Point, capacity, teamSize, roomPattern, tick, type Match, type Player, keys, teams, type Update } from "../protocol";
+import { maps, gateLanes, botModes, type Draft, type PromptLog, type Snapshot, canFire, heading, type Point, capacity, teamSize, roomPattern, tick, type Match, type Player, keys, teams, type Update } from "../protocol";
 
 // Audio is optional. Start networking even if the sound module fails to load.
 const soundButton = document.querySelector<HTMLButtonElement>("#sound")!;
@@ -514,98 +514,6 @@ window.addEventListener("pageshow", () => {
 
 // Only list syntax is interpreted. Drafts from other players are always text.
 const bulletLine = /^( *)([-*+•]) +(.*)$/;
-function renderMarkdown(container: HTMLElement, text: string) {
-  const nodes = document.createDocumentFragment();
-  const lists: HTMLUListElement[] = [];
-  for (const line of text.split("\n")) {
-    const bullet = bulletLine.exec(line);
-    if (!bullet) {
-      lists.length = 0;
-      const paragraph = document.createElement("p");
-      paragraph.textContent = line;
-      nodes.append(paragraph);
-      continue;
-    }
-    const level = Math.min(Math.floor(bullet[1].length / 2), lists.length, 6);
-    lists.length = Math.min(lists.length, level + 1);
-    if (!lists[level]) {
-      const list = document.createElement("ul");
-      (level ? lists[level - 1].lastElementChild! : nodes).append(list);
-      lists.push(list);
-    }
-    const item = document.createElement("li");
-    item.textContent = bullet[3];
-    lists[level].append(item);
-  }
-  container.replaceChildren(nodes);
-}
-
-function submittedPrompts() {
-  type Entry = { id: string; text: string; status: "pending" | Decision | "unavailable" };
-  const labels = { pending: "Pending", approved: "Approved", rejected: "Rejected", unavailable: "Status unavailable" };
-  const list = get("submissions");
-  const key = "tank-prompt-history";
-  let entries: Entry[] = [];
-  try {
-    const saved = JSON.parse(sessionStorage.getItem(key) ?? "[]");
-    if (Array.isArray(saved)) entries = saved.filter(item => typeof item?.id === "string" &&
-      typeof item.text === "string" && Object.hasOwn(labels, item.status)).slice(0, 50);
-  } catch { /* Private browsing may disable storage. */ }
-
-  function paint() {
-    get("history").hidden = !entries.length;
-    list.replaceChildren(...entries.map(entry => {
-      const card = document.createElement("li");
-      const status = document.createElement("span");
-      status.dataset.status = entry.status;
-      status.textContent = labels[entry.status];
-      const content = document.createElement("div");
-      content.className = "markdown";
-      renderMarkdown(content, entry.text);
-      card.append(status, content);
-      return card;
-    }));
-    try { sessionStorage.setItem(key, JSON.stringify(entries)); } catch { /* In-memory history still works. */ }
-  }
-
-  let checking = false;
-  async function refresh() {
-    const pending = entries.filter(item => item.status === "pending");
-    if (checking || !pending.length || document.hidden) return;
-    checking = true;
-    try {
-      const response = await fetch("/prompts", {
-        method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action: "status", ids: pending.map(item => item.id) }),
-      });
-      if (!response.ok) return;
-      const statuses = await response.json();
-      let changed = false;
-      for (const item of pending) {
-        const status = statuses[item.id];
-        if (status === "pending") continue;
-        item.status = status === "approved" || status === "rejected" ? status : "unavailable";
-        changed = true;
-      }
-      if (changed) paint();
-    } catch { /* Retry on the next poll. */ }
-    finally { checking = false; }
-  }
-
-  paint();
-  void refresh();
-  window.setInterval(refresh, 2500);
-  document.addEventListener("visibilitychange", refresh);
-  return {
-    refresh,
-    add(id: string, text: string) {
-      entries.unshift({ id, text, status: "pending" });
-      if (entries.length > 50) entries.pop();
-      paint();
-      list.scrollTop = 0;
-    },
-  };
-}
 
 function promptMarkdown(value: string) {
   return value.replace(/^( *)•(?= )/gm, "$1-");
@@ -690,64 +598,170 @@ function setupComposer(input: HTMLTextAreaElement, form: HTMLFormElement, saveDr
   return update;
 }
 
+function promptDialog(id: string, back: string) {
+  const dialog = document.querySelector<HTMLDialogElement>("#" + id)!;
+  dialog.onkeydown = dialog.onkeyup = event => event.stopPropagation();
+  get(back).onclick = () => dialog.close();
+  return dialog;
+}
+
+async function hostQueue(body: object, signal?: AbortSignal): Promise<Snapshot> {
+  const response = await fetch("/__local-prompts", {
+    method: "POST", headers: { "Content-Type": "application/json", "X-Tank-Prompt": "1" },
+    body: JSON.stringify(body), signal,
+  });
+  if (!response.ok) throw new Error("Queue unavailable");
+  return response.json();
+}
+
+function setupLog(review: (item: Draft, number?: number) => void) {
+  const dialog = promptDialog("auditDialog", "leaveAudit");
+  const entries = get("auditEntries");
+  const status = get("auditStatus");
+  const more = document.querySelector<HTMLButtonElement>("#moreAudit")!;
+  const refresh = document.querySelector<HTMLButtonElement>("#refreshAudit")!;
+  let before: number | undefined;
+  let request: AbortController | undefined;
+
+  async function loadLog(older = false) {
+    request?.abort();
+    const { signal } = request = new AbortController();
+    refresh.disabled = more.disabled = true;
+    write(status, "Loading prompts…");
+    try {
+      const cursor = older ? before : Number.MAX_SAFE_INTEGER;
+      // The host may be reviewing a different inbox from the local game.
+      const host = ownerPage ? await hostQueue({ action: "list", before: cursor }, signal).catch(() => undefined) : undefined;
+      let data: PromptLog;
+      if (host?.log) {
+        data = host.log;
+      } else {
+        const response = await fetch("/prompts", {
+          method: "POST", headers: { "Content-Type": "application/json" }, signal,
+          body: JSON.stringify({ action: "log", before: cursor }),
+        });
+        if (!response.ok) throw new Error();
+        data = await response.json();
+      }
+      if (signal.aborted) return;
+      if (!older) {
+        entries.replaceChildren();
+        entries.scrollTop = 0;
+        const first = host?.first;
+        if (first && !data.entries.some(item => item.id === first.id)) {
+          const oldest = document.createElement("button");
+          oldest.textContent = "Review oldest pending prompt";
+          oldest.onclick = () => review(first);
+          entries.append(oldest);
+        }
+      }
+      for (const item of data.entries) {
+        const card = document.createElement("article");
+        const label = document.createElement("strong");
+        label.dataset.status = item.status;
+        label.textContent = `#${item.number} · ${item.status}`;
+        const date = document.createElement("small");
+        date.textContent = "Submitted " + new Date(item.submittedAt).toLocaleString();
+        if (item.decidedAt) date.textContent += " · Decided " + new Date(item.decidedAt).toLocaleString();
+        const text = document.createElement("pre");
+        text.textContent = item.text;
+        const id = item.id;
+        if (host?.log && item.status === "pending" && id) {
+          const button = document.createElement("button");
+          button.textContent = "Review";
+          button.onclick = () => review({ id, text: item.text }, item.number);
+          card.append(button);
+        }
+        card.append(label, date, text);
+        entries.append(card);
+      }
+      before = data.entries.at(-1)?.number;
+      more.hidden = !data.more;
+      write(status, entries.childElementCount ? "Approved prompts were sent to Codex. Times are local." : "No public prompts yet.");
+    } catch {
+      if (!signal.aborted) write(status, "Couldn’t load the log. Try Refresh.");
+    } finally {
+      if (!signal.aborted) refresh.disabled = more.disabled = false;
+    }
+  }
+  get("audit").onclick = () => {
+    release();
+    dialog.showModal();
+    void loadLog();
+  };
+  dialog.onclose = () => request?.abort();
+  refresh.onclick = () => void loadLog();
+  more.onclick = () => void loadLog(true);
+  return async (message: string) => {
+    if (!dialog.open) return;
+    await loadLog();
+    write(status, message);
+  };
+}
+
 {
   const form = document.querySelector<HTMLFormElement>("#prompts")!;
   const input = document.querySelector<HTMLTextAreaElement>("#prompt")!;
-  const submissions = submittedPrompts();
   const state = get("queueState");
-  const review = get("review");
+  const dialog = promptDialog("reviewDialog", "leaveReview");
   const draft = get("draft");
+  const reviewStatus = get("reviewStatus");
+  let reviewing: (Draft & { number?: number }) | undefined;
+  const refreshLog = setupLog((item, number) => {
+    if (!ownerPage || deciding) return;
+    revision++;
+    reviewing = { ...item, number };
+    write(get("reviewTitle"), number ? "Review prompt #" + number : "Review oldest prompt");
+    draft.textContent = item.text;
+    write(reviewStatus, item.text.length + " / 4000 characters · Queuing sends this entire prompt.");
+    dialog.showModal();
+    draft.scrollTop = 0;
+  });
   const submit = document.querySelector<HTMLButtonElement>("#submitPrompt")!;
   const resetComposer = setupComposer(input, form, !ownerPage);
-  let firstId: string | undefined;
   let deciding = false;
   let revision = 0;
-  let statusUntil = 0;
+  let receiptTimer = 0;
 
   function receipt(text: string) {
     write(state, text);
-    statusUntil = Date.now() + 4000;
-    window.setTimeout(() => {
-      if (Date.now() >= statusUntil && state.textContent === text) write(state, "Codex prompts · Host approval required");
-    }, 4100);
+    window.clearTimeout(receiptTimer);
+    receiptTimer = window.setTimeout(() => write(state, ""), 4000);
   }
 
   async function reviewQueue(action: "list" | "approve" | "reject") {
     if (!ownerPage || deciding) return;
     const decision = action !== "list";
-    if (decision && !firstId) return;
+    const item = dialog.open ? reviewing : undefined;
+    if (decision && !item) return;
     const request = ++revision;
     if (decision) {
       deciding = true;
-      review.querySelectorAll("button").forEach(button => button.disabled = true);
-      write(state, action === "approve" ? "Sending approved prompt…" : "Rejecting…");
+      dialog.querySelectorAll("button").forEach(button => button.disabled = true);
+      write(reviewStatus, action === "approve" ? "Queuing prompt…" : "Rejecting…");
     }
     try {
-      const response = await fetch("/__local-prompts", {
-        method: "POST", headers: { "Content-Type": "application/json", "X-Tank-Prompt": "1" },
-        body: JSON.stringify({ action, id: firstId }),
-      });
-      if (!response.ok) throw new Error();
-      const data = await response.json();
+      const data = await hostQueue({ action, id: decision ? item?.id : undefined, number: item?.number });
       if (request !== revision) return;
-      if (firstId !== data.first?.id) {
-        firstId = data.first?.id;
-        review.hidden = !firstId;
-        // Show the exact text that will be sent, including indentation and list markers.
-        draft.textContent = data.first?.text ?? "";
-        draft.scrollTop = 0;
-      }
       if (decision) {
-        receipt(action === "approve" ? "Sent to Codex" : "Draft rejected");
-        void submissions.refresh();
+        dialog.close();
+        const message = action === "approve" ? "Queued for Codex" : "Prompt rejected";
+        void refreshLog(message);
+      } else if (item && dialog.open && (data.first?.id !== item.id || data.first.text !== item.text)) {
+        dialog.close();
+        void refreshLog("This prompt is no longer pending.");
       }
-      if (Date.now() >= statusUntil) write(state, data.count ? data.count + " awaiting approval" : "Host · No pending prompts");
+      write(get("audit"), data.count ? `Prompt log · ${data.count} pending` : "Prompt log");
     } catch {
-      if (decision) receipt(action === "approve" ? "Delivery unconfirmed · Check Codex before retrying" : "Queue changed · Refreshing");
+      if (decision) {
+        dialog.close();
+        const message = action === "approve" ? "Delivery unconfirmed · Check Codex before retrying" : "Queue changed · Check the log";
+        void refreshLog(message);
+      }
     } finally {
       if (decision) {
         deciding = false;
-        review.querySelectorAll("button").forEach(button => button.disabled = false);
+        dialog.querySelectorAll("button").forEach(button => button.disabled = false);
       }
     }
   }
@@ -766,11 +780,9 @@ function setupComposer(input: HTMLTextAreaElement, form: HTMLFormElement, saveDr
     try {
       const response = await fetch("/prompts", {
         method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action: "add", text }),
+        body: JSON.stringify({ action: "add", publish: true, text }),
       });
       if (response.status === 201) {
-        const { id } = await response.json();
-        submissions.add(id, text);
         input.value = "";
         resetComposer();
         receipt("Submitted for host approval");
@@ -783,9 +795,12 @@ function setupComposer(input: HTMLTextAreaElement, form: HTMLFormElement, saveDr
     }
   };
   if (ownerPage) {
+    dialog.oncancel = event => { if (deciding) event.preventDefault(); };
     get("approve").onclick = () => void reviewQueue("approve");
     get("reject").onclick = () => void reviewQueue("reject");
     void reviewQueue("list");
     window.setInterval(() => { if (!document.hidden) void reviewQueue("list"); }, 2500);
-  } else review.remove();
+  } else {
+    dialog.remove();
+  }
 }

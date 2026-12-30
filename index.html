@@ -284,16 +284,31 @@
     #toggleScores { padding: 4px; font-size: 10px; }
   }
   #prompts { pointer-events: auto; position: fixed; right: 20px; bottom: 12px; width: min(300px, 26vw); z-index: 8; }
-  #prompts #review { position: absolute; bottom: calc(100% + 48px); right: 0; width: min(320px,90vw); box-sizing: border-box; padding: 10px; background: #101925; border: 1px solid #55677c; border-radius: 8px; }
-  #review strong { display:block; color:#a5ffd0; margin-bottom:8px; }
-  #draft { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 24vh; overflow: auto;
-    margin: 0 0 10px; user-select: text; touch-action: pan-y; }
-  #approve { color: #a5ffd0; border-color: #58a47f; }
+  .promptDialog { box-sizing: border-box; width: 100%; height: 100dvh; max-width: none; max-height: none;
+    padding: 0; margin: 0; border: 0; color: inherit; background: #090f19; pointer-events: auto; }
+  .promptDialog[open] { display: grid; grid-template-rows: auto minmax(0,1fr) auto; }
+  .promptDialog > * { width: min(94%, 900px); margin: auto; box-sizing: border-box; }
+  .promptBar { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding: 18px 0; }
+  .promptBar h2 { margin: 0 auto 0 0; font-size: 19px; }
+  .promptBar button { margin: 0; padding: 9px 14px; }
+  .promptBar small { margin-right: auto; color: var(--dim); font-size: 12px; }
+  .promptBar button:disabled { opacity: .5; }
+  .promptDialog .scroll { height: 100%; overflow: auto; touch-action: pan-y; overscroll-behavior: contain;
+    background: #101a29; border: 1px solid #314357; border-radius: 10px; padding: clamp(14px,3vw,32px); user-select: text; }
+  #draft, #auditEntries pre { font: 16px/1.65 ui-monospace, monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
+  #auditEntries pre { font-size: 14px; margin: 10px 0 0; }
+  #auditEntries article + article { margin-top: 24px; padding-top: 24px; border-top: 1px solid #384457; }
+  #auditEntries small { display: block; margin-top: 6px; color: var(--dim); font-size: 12px; }
+  #auditEntries strong { color: #ffcd80; text-transform: capitalize; }
+  #auditEntries [data-status="approved"] { color: #89ffc5; }
+  #auditEntries [data-status="rejected"], #reject { color: #ff91a4; }
+  #moreAudit[hidden] { display: none; }
+  #auditEntries article button { float: right; margin: 0 0 8px 8px; }
+  #approve, #auditEntries button { color: #a5ffd0; border-color: #58a47f; }
+  #prompts .queueTools { margin: 0 0 5px; justify-content: end; flex-wrap: wrap; }
+  #prompts .queueTools button { flex-shrink: 0; font-size: 11px; padding: 5px 8px; }
+  #disclosure { display: block; margin-bottom: 5px; color: #cad9ec; font-size: 11px; }
   #prompts .actions { display: flex; align-items: center; gap: 5px; }
-  .markdown { white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.5; }
-  .markdown ul { margin: 0; padding-inline-start: 1.45em; }
-  .markdown li::marker { color: #87cbff; }
-  .markdown p { margin: 0; min-height: 1.5em; }
   #composer { padding: 6px; border: 1px solid #475973; background: #0d141ff7; border-radius: 8px; }
   #composer:focus-within { border-color: #81b9ea; }
   #composer .actions { margin-top: 4px; }
@@ -304,25 +319,12 @@
     background: transparent; border: none; outline: none; color: white; font: inherit; line-height: 1.5;
     overflow: auto; padding: 0 3px; resize: none; user-select: text; touch-action: pan-y; }
   #prompt::placeholder { color: #8999b0; }
-  #prompts:focus-within { width: min(340px, 28vw); }
   #prompts button { margin: 0; }
-  #history { margin-bottom: 8px; background: #0c141ff5; border: 1px solid #35465b; border-radius: 8px; }
-  #history > strong { display: block; padding: 8px 10px; font-size: 11px; color: #d8e5f6; }
-  #submissions { list-style: none; margin: 0; padding: 0; overflow: auto; max-height: min(20vh, 168px);
-    overscroll-behavior: contain; touch-action: pan-y; user-select: text; }
-  #submissions > li { padding: 8px 10px; border-top: 1px solid #293748; display: flex; gap: 8px; align-items: start; }
-  #submissions .markdown { flex: 1; min-width: 0; }
-  #submissions [data-status] { order: 1; font-size: 10px; line-height: 18px; padding: 0 6px;
-    border-radius: 5px; color: #ffcd80; background: color-mix(in srgb, currentColor 10%, transparent); }
-  #submissions [data-status="approved"] { color: #89ffc5; }
-  #submissions [data-status="rejected"] { color: #ff91a4; }
-  #queueState { display: block; color: var(--dim); margin-bottom: 4px; font-size: 10px; text-align: right; }
+  #queueState { color: var(--dim); font-size: 10px; text-align: right; }
   #roles { bottom: calc(var(--prompt-height, 100px) + 20px); }
   @media(max-width:1050px) {
     #roles { bottom: 120px; }
     #prompts { bottom: 164px; right: 8px; width: min(260px, 58vw); }
-    #prompts #review { bottom: calc(100% + 8px); }
-    #prompts:focus-within { width: min(300px, 90vw); }
     #feed { display:none; }
   }
 </style>
@@ -368,19 +370,29 @@
   <small id="mapName"></small><div><div id="clock"></div><small id="mode"></small></div>
   <span data-team="1"><b id="ember">0</b> <em>EMBER</em></span>
 </section>
-<form id="prompts">
-  <article id="review" hidden>
-    <strong>Review next prompt</strong>
-    <div class="markdown" id="draft"></div>
-    <div class="actions"><button id="approve" type="button">Approve &amp; send</button><button id="reject" type="button">Reject</button></div>
-  </article>
-  <div id="history" hidden>
-    <strong>Your prompt queue</strong>
-    <ol id="submissions" aria-live="polite" aria-label="Your submitted prompts"></ol>
+<dialog class="promptDialog" id="reviewDialog" aria-labelledby="reviewTitle">
+  <div class="promptBar"><h2 id="reviewTitle">Review prompt</h2><button id="leaveReview" autofocus>Back to log</button></div>
+  <pre class="scroll" id="draft" tabindex="0"></pre>
+  <div class="promptBar">
+    <small id="reviewStatus" role="status"></small>
+    <button id="reject">Reject</button><button id="approve">Queue for Codex</button>
   </div>
-  <small id="queueState" role="status">Codex prompts · Host approval required</small>
+</dialog>
+<dialog class="promptDialog" id="auditDialog" aria-labelledby="auditTitle">
+  <div class="promptBar"><h2 id="auditTitle">Public prompt log</h2>
+    <button id="refreshAudit">Refresh</button><button id="leaveAudit">Back to game</button>
+  </div>
+  <div class="scroll" id="auditEntries" tabindex="0"></div>
+  <div class="promptBar"><small id="auditStatus" role="status"></small><button id="moreAudit" hidden>Load older</button></div>
+</dialog>
+<form id="prompts">
+  <div class="actions queueTools">
+    <small id="queueState" role="status"></small>
+    <button id="audit" type="button">Prompt log</button>
+  </div>
   <div id="composer">
-    <textarea id="prompt" aria-label="Prompt for this Codex thread" rows="2" placeholder="Suggest a game change…&#10;- Start a list" maxlength="4000" required autocomplete="off"></textarea>
+    <small id="disclosure">Prompt text and status are public. Leave out private details.</small>
+    <textarea id="prompt" aria-describedby="disclosure" aria-label="Prompt for this Codex thread" rows="2" placeholder="Suggest a game change…&#10;- Start a list" maxlength="4000" required autocomplete="off"></textarea>
     <div class="actions">
       <small>Shift+Enter for a new line</small>
       <button id="submitPrompt" title="Submit for approval (Ctrl or ⌘ + Enter)">Submit</button>

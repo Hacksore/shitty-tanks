@@ -18,12 +18,20 @@ test("5v5 team swaps, bot replacement, elimination, rematch, spectators and room
       "content-type": "application/json", origin, "x-tank-prompt": "1", ...headers,
     }, body: JSON.stringify(body)});
   }
-  assert.equal((await post("/prompts", {action: "add", text: "draft"}, {origin: "https://example.org"})).status, 403);
-  assert.equal((await post("/prompts", {action: "add", text: "hidden\u202eorder"})).status, 400);
-  const added = await post("/prompts", {action: "add", text: "Sample draft"});
+  assert.equal((await post("/prompts", {action: "add", publish: true, text: "draft"}, {origin: "https://example.org"})).status, 403);
+  assert.equal((await post("/prompts", {action: "add", publish: true, text: "hidden\u202eorder"})).status, 400);
+  assert.equal((await post("/prompts", {action: "add", text: "private draft"})).status, 400);
+  const added = await post("/prompts", {action: "add", publish: true, text: "Sample draft"});
   assert.equal(added.status, 201);
   const receipt = await added.json();
   assert.deepEqual(Object.keys(receipt), ["id"]);
+  const log = await (await post("/prompts", {action: "log"})).json();
+  assert.deepEqual(log.entries, [{number: 1, text: "Sample draft", submittedAt: log.entries[0].submittedAt,
+    decidedAt: null, status: "pending"}]);
+  assert.ok(log.entries[0].submittedAt > 0);
+  assert.equal(log.more, false);
+  assert.deepEqual((await (await post("/prompts", {action: "log", before: 1})).json()).entries, []);
+  assert.equal((await post("/prompts", {action: "log", before: -1})).status, 400);
   const lookup = await post("/prompts", {action: "status", ids: [receipt.id, crypto.randomUUID()]});
   assert.deepEqual(await lookup.json(), { [receipt.id]: "pending" });
   for (const action of ["list", "approve", "reject", "remove"]) {

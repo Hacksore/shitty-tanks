@@ -147,18 +147,27 @@ Type a dash and a space at the start of a line to see a bullet. Enter continues
 the list, Tab indents and Shift+Tab outdents. Shift+Enter inserts a plain newline.
 Remote players’ unfinished drafts are saved in local storage per room until
 cleared or successfully submitted. Click
-Submit or press Ctrl+Enter / ⌘+Enter to send it for review. Your prompt queue
-shows the last 50 submissions in this tab, survives refresh, and tracks each
-as pending, approved or rejected. Approval means Codex accepted the queued
-prompt for processing. The server retains the latest 1,000 decision receipts.
+Submit or press Ctrl+Enter / ⌘+Enter to send it for review. Open **Prompt log** to
+check whether a suggestion is pending, approved or rejected. Approval means Codex accepted the queued
+prompt for processing.
 
-Drafts from all rooms share one private inbox per environment. It holds up to
+**Prompt log** is available to everyone and shows new submissions across
+rooms, including full text, submission time, decision and decision time.
+Use Refresh for updates or Load older for earlier entries. The server keeps
+pending prompts and the latest 1,000 decision receipts with their public text.
+Never submit secrets. Older private drafts remain outside the public log.
+Reload older game tabs before submitting to see the public notice.
+
+Drafts from all rooms share one inbox per environment. It holds up to
 50 drafts of 4,000 characters each. Submitting a draft never sends it to Codex.
 
 During `pnpm share`, give players https://dev.pi.gg/ and open
 http://127.0.0.1:5174/ on the host computer to review drafts. The local game
-checks for new submissions every 2.5 seconds. **Approve & send** sends only
-the displayed draft to the configured Codex thread. **Reject** discards it.
+checks for new submissions every 2.5 seconds. Open **Prompt log** and select
+**Review** on any pending entry. Read the entire prompt in fullscreen.
+Escape or **Back to log** leaves it pending. If the selected draft changes,
+the review closes. **Queue for Codex** sends the displayed draft to the
+configured Codex thread. **Reject** marks it rejected without sending it.
 Each draft requires a separate decision. If delivery is unconfirmed, check
 the thread before retrying. Treat suggestions as untrusted input.
 
