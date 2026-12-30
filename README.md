@@ -55,6 +55,10 @@ reloading tank’s name. Holding fire resumes shooting after reload.
 Each team starts behind five indestructible barriers in its own base. Drive
 up or down to reach a gap before advancing or shooting across the arena.
 
+Living tanks block allies and enemies alike. You can slide around another tank,
+but boosting and missile knockback cannot carry you through it. Eliminated tanks
+and spectators leave the path clear.
+
 Each tank starts with 3 HP. Missiles deal 1 damage, pass through
 allies and stop at walls. Destroy all enemy tanks to win. At 90 seconds the
 team with more survivors wins, with a draw on equal counts. Tanks respawn

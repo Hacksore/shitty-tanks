@@ -2,7 +2,7 @@ export { PromptInbox } from "./inbox";
 import { randomName } from "./names";
 import { DurableObject } from "cloudflare:workers";
 import { generateMap, statsFor, PowerUps, advance, collect, simulate, fire, reload, advanceBot, finish, smallerTeam, start } from "./game";
-import { botModes, type BotMode, arenaWidth, spawnInset, spawnRows, maps, canFire, magazineSize, maxHp, type Missile, boosting, teamSize, roundTime, type Team, pickups, type Play, type Point, capacity, roomPattern, tick, type Player, type Update } from "../protocol";
+import { botModes, type BotMode, arenaWidth, arenaHeight, tankRadius, spawnInset, spawnRows, maps, canFire, magazineSize, maxHp, type Missile, boosting, teamSize, roundTime, type Team, pickups, type Play, type Point, capacity, roomPattern, tick, type Player, type Update } from "../protocol";
 
 export default {
   fetch(request, env, ctx) {
@@ -79,12 +79,18 @@ export class Room extends DurableObject {
 
   private openSlot(team: Team): Player | undefined {
     if (!this.match.botsEnabled) {
-      const side = this.roster().filter(p => p.team === team);
-      if (side.length >= teamSize) return;
-      const x = (team ? arenaWidth - spawnInset : spawnInset) / arenaWidth;
+      const roster = this.roster();
+      if (roster.filter(p => p.team === team).length >= teamSize) return;
       const heading = team ? Math.PI : 0;
-      const y = spawnRows.find(row => side.every(p => p.dead || Math.abs(p.y - row) > .05))!;
-      return { team, id: "", name: "", x, y, heading, aim: heading, hp: maxHp, ammo: magazineSize };
+      // Both teams can occupy the base. Keep a second row behind the normal spawns.
+      for (const inset of [spawnInset, tankRadius]) {
+        const x = (team ? arenaWidth - inset : inset) / arenaWidth;
+        for (const y of spawnRows) {
+          if (roster.some(p => !p.dead && Math.hypot((p.x - x) * arenaWidth, (p.y - y) * arenaHeight) < 2 * tankRadius)) continue;
+          return { team, id: "", name: "", x, y, heading, aim: heading, hp: maxHp, ammo: magazineSize };
+        }
+      }
+      return;
     }
     const available = [...this.bots].filter(p => p.team === team);
     return available.find(p => !p.dead) ?? available[0];
@@ -340,10 +346,10 @@ export class Room extends DurableObject {
         const input = this.inputs.get(p);
         if (input && now >= input.until) this.inputs.delete(p);
         if (input && (input.pending || now < input.until)) {
-          moved = advance(p, input.held, now, input.boost, this.match.map);
+          moved = advance(p, input.held, now, input.boost, this.match.map, roster);
           input.pending = input.boost = false;
         } else if (boosting(p, now)) {
-          moved = advance(p, 0, now, false, this.match.map);
+          moved = advance(p, 0, now, false, this.match.map, roster);
         }
       }
       const aim = this.shots.get(p);

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { generateMap, PowerUps, advance, collect, reload, fire, simulate, start } from "../src/worker/game.ts";
-import { spawnInset, spawnRows, obstruction, maps, guideLength, ammoAt, reloadTime, geometry, type Battlefield, burstTime, rechargeTime, pickups, pickupTime, keys, arenaHeight, arenaWidth, speed, tick, cooldown, roundTime, type Player, type Team } from "../src/protocol.ts";
+import { generateMap, PowerUps, advance, advanceBot, collect, reload, fire, simulate, start } from "../src/worker/game.ts";
+import { tankRadius, spawnInset, spawnRows, obstruction, maps, guideLength, ammoAt, reloadTime, geometry, type Battlefield, burstTime, rechargeTime, pickups, pickupTime, keys, arenaHeight, arenaWidth, speed, tick, cooldown, roundTime, type Player, type Team } from "../src/protocol.ts";
 
 const lane: Battlefield = { index: 0, walls: [{ kind: "stone", hp: null, x: 352, y: 284, width: 192, height: 32 }] };
 
@@ -357,4 +357,50 @@ test("a solo player can practice without triggering a team wipe", () => {
   match.botsEnabled = false;
   simulate(match, [p], new Map(), [fire(p, 1, 0)!], tick);
   assert.equal(match.phase, "live");
+});
+
+test("boosts stop at allied and enemy hulls, then allow sliding and reversing", () => {
+  for (const team of [0, 1] as const) {
+    const a = player("a", 0, 200 / arenaWidth);
+    const b = player("b", team, 250 / arenaWidth);
+    const roster = [a, b];
+    advance(a, keys.KeyD, 0, true, undefined, roster);
+    for (let t = tick; t < burstTime; t += tick) advance(a, 0, t, false, undefined, roster);
+    assert.equal(a.x * arenaWidth, 250 - 2 * tankRadius);
+    assert.equal(b.x * arenaWidth, 250);
+    assert.ok(advance(a, keys.KeyD | keys.KeyS, burstTime, false, undefined, roster));
+    assert.ok(a.y > b.y);
+    assert.ok(advance(a, keys.KeyA, burstTime + tick, false, undefined, roster));
+    assert.ok(a.x * arenaWidth < 210);
+  }
+});
+
+test("dead tanks and spectators are passable", () => {
+  const a = player("a", 0, 200 / arenaWidth);
+  const dead = { ...player("b", 1, 242 / arenaWidth), dead: true };
+  const watching = { ...player("c", 0, 244 / arenaWidth), spectating: true };
+  for (let i = 0; i < 14; i++) advance(a, keys.KeyD, i * tick, false, undefined, [a, dead, watching]);
+  assert.ok(a.x * arenaWidth > 284);
+});
+
+test("knockback stops at the next tank without moving it", () => {
+  const a = player("a", 0, 200 / arenaWidth);
+  const b = player("b", 1, 250 / arenaWidth);
+  const c = player("c", 1, 295 / arenaWidth);
+  const roster = [a, b, c];
+  simulate(start(roster, 0), roster, new Map(), [fire(a, 1, 0)!], 0);
+  assert.equal(b.hp, 2);
+  assert.equal(b.x * arenaWidth, 255);
+  assert.equal(c.x * arenaWidth, 295);
+});
+
+test("bots steer around a stationary teammate and keep hull clearance", () => {
+  const bot = { ...player("b1", 0, 200 / arenaWidth), bot: true };
+  const ally = player("ally", 0, 240 / arenaWidth);
+  const target = player("target", 1, 900 / arenaWidth);
+  for (let i = 0; i < 45; i++) {
+    advanceBot(bot, [bot, ally, target], i * tick);
+    assert.ok(Math.hypot((bot.x - ally.x) * arenaWidth, (bot.y - ally.y) * arenaHeight) >= 2 * tankRadius - 1e-8);
+  }
+  assert.ok(bot.x > ally.x);
 });

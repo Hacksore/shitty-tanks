@@ -36,38 +36,70 @@ export function generateMap(index: number, random = Math.random): Battlefield {
   return { index, walls };
 }
 
-export function advance(p: Player, held: number, now = Date.now(), boost = false, map: Battlefield = empty) {
+export function advance(p: Player, held: number, now = Date.now(), boost = false, map: Battlefield = empty, roster: Player[] = []) {
   if (p.dead || p.spectating) return false;
   const dx = Number(!!(held & keys.KeyD)) - Number(!!(held & keys.KeyA));
   const dy = Number(!!(held & keys.KeyS)) - Number(!!(held & keys.KeyW));
-  return move(p, dx, dy, now, boost, map);
+  return move(p, dx, dy, now, boost, map, roster);
 }
 
 function clamp(n: number, size: number) {
   return Math.min(1 - tankRadius / size, Math.max(tankRadius / size, n));
 }
 
-function travel(p: Point, dx: number, dy: number, map: Battlefield) {
-  dx /= arenaWidth;
-  dy /= arenaHeight;
-  let x = clamp(p.x + dx, arenaWidth), y = clamp(p.y + dy, arenaHeight);
-  const hit = obstruction(p, dx, dy, geometry(map).tankWalls);
-  // Sweep the remaining slide too, in case it crosses a second obstacle.
-  if (hit?.vertical) {
-    x = dx > 0 ? hit.wall.left : hit.wall.right;
-    const start = p.y + dy * hit.at;
-    const second = obstruction({ x, y: start }, 0, y - start, geometry(map).tankWalls);
-    if (second) y = dy > 0 ? second.wall.top : second.wall.bottom;
-  } else if (hit) {
-    y = dy > 0 ? hit.wall.top : hit.wall.bottom;
-    const start = p.x + dx * hit.at;
-    const second = obstruction({ x: start, y }, x - start, 0, geometry(map).tankWalls);
-    if (second) x = dx > 0 ? second.wall.left : second.wall.right;
-  }
-  return { x, y };
+// Time of first contact with a circle, in arena units over one movement segment.
+function circleHit(x: number, y: number, vx: number, vy: number, radius: number) {
+  const c = x*x + y*y - radius*radius;
+  if (c <= 0) return 0;
+  const a = vx*vx + vy*vy, b = x*vx + y*vy;
+  const disc = b*b - a*c;
+  return b < 0 && disc >= 0 ? c / (-b + Math.sqrt(disc)) : Infinity;
 }
 
-function move(p: Player, dx: number, dy: number, now: number, boost: boolean, map: Battlefield, limit = Infinity) {
+// Sweep to the nearest wall or hull, then slide along its tangent. Recheck
+// the slide against everything, stopping safely if wedged in a crowd.
+function travel(p: Player, dx: number, dy: number, map: Battlefield, roster: Player[]) {
+  const pos = { x: p.x, y: p.y };
+  const walls = geometry(map).tankWalls;
+  for (let pass = 0; pass < 4; pass++) {
+    const x = clamp(pos.x + dx / arenaWidth, arenaWidth);
+    const y = clamp(pos.y + dy / arenaHeight, arenaHeight);
+    dx = (x - pos.x) * arenaWidth;
+    dy = (y - pos.y) * arenaHeight;
+    if (Math.abs(dx) + Math.abs(dy) < 1e-8) break;
+    const wall = obstruction(pos, x - pos.x, y - pos.y, walls);
+    let at = wall?.at ?? 1;
+    let tank: Player | undefined;
+    for (const other of roster) {
+      if (other === p || other.dead || other.spectating) continue;
+      const rx = (pos.x - other.x) * arenaWidth, ry = (pos.y - other.y) * arenaHeight;
+      // Touching tanks must still be able to separate or travel tangentially.
+      if (rx * dx + ry * dy >= -1e-8) continue;
+      const hit = circleHit(rx, ry, dx, dy, 2 * tankRadius);
+      if (hit < at) { at = hit; tank = other; }
+    }
+    if (at === 1) return { x, y };
+    pos.x += (x - pos.x) * at;
+    pos.y += (y - pos.y) * at;
+    if (tank) {
+      const nx = (pos.x - tank.x) * arenaWidth, ny = (pos.y - tank.y) * arenaHeight;
+      const inward = (dx * nx + dy * ny) / (nx * nx + ny * ny);
+      dx -= inward * nx;
+      dy -= inward * ny;
+    } else if (wall?.vertical) {
+      pos.x = dx > 0 ? wall.wall.left : wall.wall.right;
+      dx = 0;
+    } else if (wall) {
+      pos.y = dy > 0 ? wall.wall.top : wall.wall.bottom;
+      dy = 0;
+    }
+    dx *= 1 - at;
+    dy *= 1 - at;
+  }
+  return pos;
+}
+
+function move(p: Player, dx: number, dy: number, now: number, boost: boolean, map: Battlefield, roster: Player[], limit = Infinity) {
   // A charge commits to its direction, giving opponents a chance to sidestep.
   if (boosting(p, now) && p.heading !== undefined) {
     dx = Math.cos(p.heading);
@@ -79,7 +111,18 @@ function move(p: Player, dx: number, dy: number, now: number, boost: boolean, ma
   // Preserve the old average bot speed without randomly dropping movement ticks.
   const pace = p.bot ? speed * .73 : speed;
   const step = Math.min(limit, pace * multiplier * tick / 1000) / Math.hypot(dx, dy);
-  const { x, y } = travel(p, dx * step, dy * step, map);
+  const vx = dx * step, vy = dy * step;
+  let { x, y } = travel(p, vx, vy, map, roster);
+  // A* routes around static cover. If traffic blocks that route, try a
+  // sidestep, preferring the same side for bots meeting head-on.
+  if (p.bot && !boosting(p, now) && Math.hypot((x - p.x) * arenaWidth, (y - p.y) * arenaHeight) < 1) {
+    for (const [sx, sy] of [[-vy, vx], [vy, -vx], [-vx, -vy]]) {
+      const next = travel(p, sx, sy, map, roster);
+      if (Math.hypot((next.x - p.x) * arenaWidth, (next.y - p.y) * arenaHeight) < 1) continue;
+      ({ x, y } = next);
+      break;
+    }
+  }
   if (x === p.x && y === p.y) return false;
   if (activate) {
     p.burstUntil = now + burstTime;
@@ -186,7 +229,7 @@ export function advanceBot(bot: Player, roster: Player[], now: number, map: Batt
     if (waypoint !== rival) {
       // Follow verified segments exactly, without overshooting short corner turns.
       return move(bot, (waypoint.x - bot.x) * arenaWidth, (waypoint.y - bot.y) * arenaHeight,
-        now, false, map, range(waypoint));
+        now, false, map, roster, range(waypoint));
     }
     target = rival;
     break;
@@ -203,7 +246,7 @@ export function advanceBot(bot: Player, roster: Player[], now: number, map: Batt
   if (!retreat && obstruction(bot, 48 * Math.cos(angle) / arenaWidth, 48 * Math.sin(angle) / arenaHeight, geometry(map).tankWalls)) {
     angle = heading(bot, target);
   }
-  return move(bot, Math.cos(angle), Math.sin(angle), now, false, map);
+  return move(bot, Math.cos(angle), Math.sin(angle), now, false, map, roster);
 }
 
 export function statsFor(match: Match, id: string) {
@@ -245,11 +288,7 @@ export function fire(p: Player, id: number, now: number): Missile | undefined {
 function contact(m: Missile, dx: number, dy: number, p: Player, from: Point) {
   const x = (m.x - from.x) * arenaWidth, y = (m.y - from.y) * arenaHeight;
   const vx = (dx + from.x - p.x) * arenaWidth, vy = (dy + from.y - p.y) * arenaHeight;
-  const c = x*x + y*y - (tankRadius + 4) ** 2;
-  if (c <= 0) return 0;
-  const a = vx*vx + vy*vy, b = x*vx + y*vy;
-  const disc = b*b - a*c;
-  return b < 0 && disc >= 0 ? c / (-b + Math.sqrt(disc)) : Infinity;
+  return circleHit(x, y, vx, vy, tankRadius + 4);
 }
 
 // Sweep the remaining fraction of the tick after each bank shot. Limit the
@@ -323,7 +362,7 @@ export function simulate(match: Match, players: Player[], previous: Map<Player, 
   }
   // Resolve the whole volley against the same movement paths before applying recoil.
   for (const [tank, push] of pushes) {
-    if (!tank.dead) Object.assign(tank, travel(tank, push.x, push.y, match.map));
+    if (!tank.dead) Object.assign(tank, travel(tank, push.x, push.y, match.map, players));
   }
   missiles.length = kept;
   // An unoccupied side in a humans-only room is not a team wipe.
