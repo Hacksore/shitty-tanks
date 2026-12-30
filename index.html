@@ -24,6 +24,9 @@
     border-radius: 50%; background: #75ffc0; box-shadow: 0 0 1cqw #75ffc0; }
   .health { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 2px;
     width: 76px; height: 9px; padding: 2px; background: #080d15; border-radius: 3px; }
+  .nexusHealth { width: clamp(70px, 6cqw, 130px); height: clamp(7px, .5cqw, 11px);
+    transform: translate(-50%, -100%); z-index: 2; box-shadow: 0 0 0 1px currentColor, 0 2px 7px #000a; }
+  .nexusHealth[hidden] { display: none; }
   .health i { background: #374457; border-radius: 1px; }
   .health .filled { background: currentColor; }
   .missile { width: 1.6cqw; height: .62cqw; background: linear-gradient(90deg,currentColor 60%,white 60%);
@@ -360,9 +363,8 @@
   <p>Team settings apply immediately when bots are on.</p>
   <hr>
   <label>Map for reset <select id="adminMap"></select></label>
-  <p>Reset starts a fresh round and clears scores. End round shows results before the next map.</p>
+  <p>Reset starts a fresh round and clears scores.</p>
   <div class="actions">
-    <button id="endRound">End round</button>
     <button id="resetRound">Reset round</button>
   </div>
   <button id="managePrompts">Manage prompt queue</button>

@@ -78,7 +78,27 @@ function deckTexture() {
         c.arc(104, row*h-h/2, 38, .65, Math.PI*2-.65);
         c.stroke();
       }
+      // Anchor both lane markings to the base objective.
+      c.strokeStyle = color + "80";
+      c.lineWidth = 5;
+      for (const side of [-1, 1]) {
+        c.beginPath();
+        c.moveTo(362, side*70);
+        c.lineTo(443, side*151);
+        c.lineTo(443, side*240);
+        c.lineTo(504, side*301);
+        c.lineTo(617, side*301);
+        c.stroke();
+      }
+      c.beginPath();
+      c.arc(304, 0, 80, 0, Math.PI * 2);
+      c.fillStyle = color + "29";
+      c.fill();
+      c.stroke();
       c.fillStyle = color;
+      c.font = "900 22px monospace";
+      c.textAlign = "center";
+      c.fillText("NEXUS", 304, 109);
       c.fillRect(6,-h/2,7,h);
       c.rotate(-Math.PI/2);
       c.font = "900 27px monospace";

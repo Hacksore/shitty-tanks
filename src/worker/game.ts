@@ -1,6 +1,6 @@
 import { teamVision } from "./vision.ts";
 import { nextWaypoint } from "./pathfinding.ts";
-import { cornerWidth, cornerDepth, bayDepth, bayWidth, gateLanes, blastRadius, heavyRespawn, canCollect, geometry, spawnInset, spawnRows, durability, type Battlefield, type Block, ammoAt, canFire, magazineSize, reloadTime, maps, obstruction, maxHp, tankRadius, type Missile, type Pack, boosting, burstTime, rechargeTime, pickups, pickupTime, arenaWidth, arenaHeight, heading, keys, speed, tick, cooldown, roundTime, type Point, type Match, type Player, type Play, type Team } from "../protocol.ts";
+import { nexus, teamSize, visionRadius, respawnTime, cornerWidth, cornerDepth, bayDepth, bayWidth, gateLanes, blastRadius, heavyRespawn, canCollect, geometry, spawnInset, spawnRows, durability, type Battlefield, type Block, ammoAt, canFire, magazineSize, reloadTime, obstruction, maxHp, tankRadius, type Missile, type Pack, boosting, burstTime, rechargeTime, pickups, pickupTime, arenaWidth, arenaHeight, heading, keys, speed, tick, cooldown, type Point, type Match, type Player, type Play, type Team } from "../protocol.ts";
 
 const empty: Battlefield = { index: 0, walls: [] };
 
@@ -26,30 +26,19 @@ export function generateMap(index: number, random = Math.random): Battlefield {
       walls.push({ kind: "gate", hp: durability.gate, x, y: lane.y - 64, width: 72, height: 128 });
     }
   }
-  const theme = maps[index];
-  const kinds = ["reflector", "crate", "reinforced", "stone", "crate", "crate",
-    "reinforced", "stone", "crate", "reinforced", "crate", "stone"] as const;
-  for (const kind of kinds.slice(0, theme.pairs)) {
-    for (let attempt = 0; attempt < 100; attempt++) {
-      const size = kind === "stone" ? 76 : 64;
-      const width = kind === "reinforced" && theme.theme === "neon" ? 116 : size;
-      const height = kind === "reinforced" && theme.theme === "ice" ? 128 : size;
-      const x = Math.round(265 + random() * (arenaWidth / 2 - 301 - width));
-      const y = Math.round(58 + random() * (arenaHeight - 116 - height));
-      // Keep the span between paired gates usable when the lane opens.
-      if (x + width > 610 && gateLanes.some(lane => Math.abs(y + height / 2 - lane.y) < height / 2 + 70)) continue;
-      if (x + width > arenaWidth / 2 - 125 && Math.abs(y + height / 2 - arenaHeight / 2) < height / 2 + 125) continue;
-      if (pickups.some(p => Math.abs(p.x * arenaWidth - x - width / 2) < width / 2 + 48 &&
-          Math.abs(p.y * arenaHeight - y - height / 2) < height / 2 + 48)) continue;
-      // On the opening theme every exit lane can be opened by shooting crates.
-      if (index === 0 && durability[kind] === null &&
-          spawnRows.some(row => Math.abs(row * arenaHeight - 76 - y - height / 2) < height / 2 + 8)) continue;
-      if (walls.some(w => x < w.x + w.width + 64 && x + width + 64 > w.x &&
-          y < w.y + w.height + 64 && y + height + 64 > w.y)) continue;
-      const block = { kind, hp: durability[kind], x, y, width, height };
-      walls.push(block, { ...block, x: arenaWidth - width - x });
-      break;
-    }
+  // Two uninterrupted approaches, joined only at the bases and rocket plaza.
+  for (const team of [0, 1] as const) {
+    const mirror = (x: number, width: number) => team ? arenaWidth - x - width : x;
+    walls.push({ kind: "nexus", team, hp: durability.nexus, x: mirror(256, 96), y: 592, width: 96, height: 96 });
+    walls.push({ kind: "divider", hp: null, x: mirror(512, 288), y: 450, width: 288, height: 380 });
+  }
+  // Vary the shoulders without blocking either lane or the turn into a base.
+  const cover = ["reflector", "stone", "crate", "reinforced"] as const;
+  for (const [i, [x, y]] of [[400, 76], [554, 76], [400, 1140], [554, 1140], [256, 390], [256, 826]].entries()) {
+    const kind = i < 4 ? cover[(i + index) % cover.length] : "crate";
+    const block = { kind, hp: durability[kind], x: x + Math.floor(random() * 22),
+      y: y + Math.floor(random() * 16), width: 64, height: 64 };
+    walls.push(block, { ...block, x: arenaWidth - block.x - block.width });
   }
   return { index, walls };
 }
@@ -185,7 +174,7 @@ export class PowerUps {
   spawn(players: Player[], now: number, map: Battlefield = empty) {
     const before = this.active.length;
     const occupied = [...pickups, ...players.filter(p => !p.dead && !p.spectating), ...this.active];
-    for (let attempt = 0; attempt < 40; attempt++) {
+    for (let attempt = 0; attempt < 120; attempt++) {
       const index = this.due.findIndex(item => item.at <= now);
       if (index < 0) break;
       const x = 64 + Math.random() * (arenaWidth - 128);
@@ -231,26 +220,61 @@ export function smallerTeam(players: Player[]): Team {
   return players.filter(p => p.team === 0).length > players.length / 2 ? 1 : 0;
 }
 
+function refillTank(p: Player) {
+  delete p.refillAt;
+  delete p.burstUntil;
+  delete p.dead;
+  delete p.respawnAt;
+  delete p.heavy;
+  delete p.ready;
+  delete p.shield;
+  delete p.reloadUntil;
+  p.ammo = magazineSize;
+  p.hp = maxHp;
+  p.aim = p.heading;
+}
+
+export function respawn(match: Match, roster: Player[], now: number) {
+  let changed = false;
+  for (const p of roster) {
+    if (!p.dead || p.spectating || !p.respawnAt || now < p.respawnAt) continue;
+    // A blocked spawn stays queued until a pad is clear.
+    const x = (p.team ? arenaWidth - spawnInset : spawnInset) / arenaWidth;
+    const rows = [...spawnRows].sort((a, b) => Math.abs(a - p.y) - Math.abs(b - p.y));
+    const y = rows.find(row => !roster.some(q => !q.dead && !q.spectating &&
+      Math.hypot((x - q.x) * arenaWidth, (row - q.y) * arenaHeight) < tankRadius * 2));
+    if (y === undefined) continue;
+    p.x = x;
+    p.y = y;
+    p.heading = p.team ? Math.PI : 0;
+    refillTank(p);
+    match.alive[p.team]++;
+    changed = true;
+  }
+  return changed;
+}
+
 export function start(players: Player[], now: number, map: Battlefield = empty): Match {
   const alive: [number, number] = [0, 0];
   for (const p of players) {
     if (p.spectating) continue;
     alive[p.team]++;
-    delete p.refillAt;
-    delete p.burstUntil;
-    delete p.dead;
-    delete p.heavy;
-    delete p.ready;
-    delete p.shield;
-    delete p.reloadUntil;
-    p.ammo = magazineSize;
-    p.hp = maxHp;
-    p.aim = p.heading;
+    refillTank(p);
   }
-  return { map, botsEnabled: true, botModes: ["active", "active"], frags: {}, stats: {}, phase: "live", ends: now + roundTime, alive };
+  return { map, botsEnabled: true, botModes: ["active", "active"], frags: {}, stats: {}, phase: "live", startedAt: now, alive };
 }
 
-export function advanceBot(bot: Player, roster: Player[], now: number, map: Battlefield = empty) {
+// Fixed approach points keep the A* route cache stable across ticks.
+const approach = [{ x: 1 - 408 / arenaWidth, y: .5 }, { x: 408 / arenaWidth, y: .5 }];
+
+const flanks = [0, 1].map(team => [228, arenaHeight - 228].map(y =>
+  [620, 1500].map(x => ({
+    x: (team ? arenaWidth - x : x) / arenaWidth, y: y / arenaHeight,
+  }))));
+
+const nexusTargets = [[0, 0], [-.4, -.4], [.4, -.4], [-.4, .4], [.4, .4]] as const;
+
+export function advanceBot(bot: Player, roster: Player[], now: number, map: Battlefield = empty, startedAt = 0) {
   if (bot.dead || bot.spectating) return false;
   const rivals = roster.filter(p => p.team !== bot.team && !p.dead && !p.spectating);
   const range = (p: Point) => Math.hypot((p.x - bot.x) * arenaWidth, (p.y - bot.y) * arenaHeight);
@@ -259,6 +283,43 @@ export function advanceBot(bot: Player, roster: Player[], now: number, map: Batt
   const spotted = rivals.filter(visible);
   // Navigate toward contact, but only aim and fire at targets the team sees.
   delete bot.aim;
+  const objective = nexus(map, bot.team ? 0 : 1);
+  if (objective) {
+    const bounds = geometry(map).missileWalls;
+    const core = { x: (objective.x + objective.width / 2) / arenaWidth,
+      y: (objective.y + objective.height / 2) / arenaHeight };
+    if (range(core) <= visionRadius) {
+      // Try the exposed sides if a defender or the corner of a wall shields the center.
+      for (const [u, v] of nexusTargets) {
+        const point = { x: core.x + u * objective.width / arenaWidth,
+          y: core.y + v * objective.height / arenaHeight };
+        const dx = point.x - bot.x, dy = point.y - bot.y;
+        const hit = obstruction(bot, dx, dy, bounds);
+        if (hit?.wall.block !== objective) continue;
+        if (spotted.some(p => circleHit((bot.x - p.x) * arenaWidth, (bot.y - p.y) * arenaHeight,
+          dx * arenaWidth, dy * arenaHeight, tankRadius + 4) < hit.at)) continue;
+        bot.aim = heading(bot, point);
+        return false;
+      }
+    }
+    // Keep the hull pushing down the lane while the turret engages defenders.
+    const rival = spotted.find(p => range(p) <= 380 &&
+      !obstruction(bot, p.x - bot.x, p.y - bot.y, bounds));
+    if (rival) bot.aim = heading(bot, rival);
+    // Rotate the flanking role and lane after the first gate opens. The runner
+    // fires on the move instead of circling defenders and stalling the push.
+    const wave = Math.floor((now - startedAt - gateLanes[0].opensAt) / 20_000);
+    const flanking = wave >= 0 && (Number(bot.id.slice(1)) + wave) % teamSize === 0;
+    if (!flanking && rival && range(rival) < 280) {
+      return duel(bot, rival, now, map, roster, range(rival));
+    }
+    const flank = flanking && flanks[bot.team][(wave + bot.team + startedAt) % 2].find(p =>
+      (p.x - bot.x) * (bot.team ? -1 : 1) * arenaWidth > 12);
+    const waypoint = nextWaypoint(map, bot, flank || approach[bot.team]);
+    if (!waypoint) return false;
+    return move(bot, (waypoint.x - bot.x) * arenaWidth, (waypoint.y - bot.y) * arenaHeight,
+      now, false, map, roster, range(waypoint));
+  }
   let target: Player | undefined;
   for (const rival of spotted.length ? spotted : rivals) {
     const waypoint = nextWaypoint(map, bot, rival);
@@ -273,10 +334,15 @@ export function advanceBot(bot: Player, roster: Player[], now: number, map: Batt
     break;
   }
   if (!target) return false;
-  const distance = range(target);
+  return duel(bot, target, now, map, roster, range(target));
+}
+
+function duel(bot: Player, target: Player, now: number, map: Battlefield, roster: Player[], distance: number) {
   const retreat = distance < 135;
+  // Stagger changes of direction so defenders don't all circle the same way.
+  const strafe = Math.sin(now / 900 + Number(bot.id.slice(1)) * 2);
   const turn = heading(bot, target) + (retreat ? Math.PI :
-    distance < 340 ? 1.35 : .72 * Math.sin(now / 600 + Number(bot.id.slice(1)) * 2));
+    distance < 340 ? 1.35 * Math.sign(strafe) : .72 * strafe);
   // Steer continuously instead of flipping between adjacent WASD directions.
   const facing = bot.heading ?? turn;
   const delta = Math.atan2(Math.sin(turn - facing), Math.cos(turn - facing));
@@ -291,13 +357,13 @@ export function statsFor(match: Match, id: string) {
   return match.stats[id] ??= { shots: 0, hits: 0, damage: 0 };
 }
 
-export function finish(match: Match, players: Player[], now: number) {
+function finish(match: Match, players: Player[], now: number) {
   match.phase = "over";
   // Freeze the final lineup before seats can change during intermission.
   match.results = players.filter(p => !p.spectating).map(({ id, name, team, bot }) => ({
     id, name, team, bot, frags: match.frags[id] ?? 0, ...statsFor(match, id),
   })).sort((a, b) => b.frags - a.frags || b.damage - a.damage || a.name.localeCompare(b.name));
-  match.ends = now + 6000;
+  match.restartAt = now + 6000;
   for (const p of players) {
     delete p.refillAt;
     delete p.burstUntil;
@@ -368,7 +434,7 @@ function traceMissile(m: Missile, map: Battlefield, players: Player[], previous:
 
 export function simulate(match: Match, players: Player[], previous: Map<Player, Point>, missiles: Missile[], now: number) {
   const plays: Play[] = [];
-  if (match.phase !== "live" || now >= match.ends) return plays;
+  if (match.phase !== "live") return plays;
   const pushes = new Map<Player, Point>();
   let kept = 0;
   for (const m of missiles) {
@@ -409,6 +475,7 @@ export function simulate(match: Match, players: Player[], previous: Map<Player, 
         victim.hp -= damage;
         if (!victim.hp) {
           victim.dead = true;
+          victim.respawnAt = now + respawnTime;
           delete victim.heavy;
           match.alive[victim.team]--;
           match.frags[m.actor] = (match.frags[m.actor] ?? 0) + 1;
@@ -426,6 +493,12 @@ export function simulate(match: Match, players: Player[], previous: Map<Player, 
     // Cover still protects the far side on the shot that destroys it.
     if (!target && cover) {
       const block = cover.wall.block;
+      if (block.kind === "nexus" && block.team === m.team) continue;
+      if (block.kind === "nexus") {
+        const stats = statsFor(match, m.actor);
+        if (!counted) stats.hits++;
+        stats.damage++;
+      }
       if (block.hp !== null && --block.hp === 0 && block.kind === "gate") {
         openLane(match.map, block.y + block.height / 2);
       }
@@ -436,8 +509,7 @@ export function simulate(match: Match, players: Player[], previous: Map<Player, 
     if (!tank.dead) Object.assign(tank, travel(tank, push.x, push.y, match.map, players));
   }
   missiles.length = kept;
-  // An unoccupied side in a humans-only room is not a team wipe.
-  if (plays.some(play => play.teamWipe)) {
+  if (match.map.walls.some(w => w.kind === "nexus" && w.hp === 0)) {
     missiles.length = 0;
     finish(match, players, now);
   }

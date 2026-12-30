@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { generateMap, PowerUps, advance, advanceBot, collect, reload, fire, simulate, start } from "../src/worker/game.ts";
-import { tankRadius, spawnInset, spawnRows, obstruction, maps, guideLength, ammoAt, reloadTime, geometry, type Battlefield, burstTime, rechargeTime, pickups, pickupTime, keys, arenaHeight, arenaWidth, speed, tick, cooldown, roundTime, type Player, type Team } from "../src/protocol.ts";
+import { respawn, generateMap, PowerUps, advance, advanceBot, collect, reload, fire, simulate, start } from "../src/worker/game.ts";
+import { tankRadius, spawnInset, spawnRows, obstruction, maps, guideLength, ammoAt, reloadTime, geometry, type Battlefield, burstTime, rechargeTime, pickups, pickupTime, keys, arenaHeight, arenaWidth, speed, tick, cooldown, type Player, type Team } from "../src/protocol.ts";
 
 const lane: Battlefield = { index: 0, walls: [{ kind: "stone", hp: null, x: 352, y: 284, width: 192, height: 32 }] };
 
@@ -101,20 +101,24 @@ test("three separate hits eliminate a tank, ignoring allies and enforcing reload
     assert.equal(ally.hp, 3);
     assert.equal(b.hp, 2 - i);
     assert.equal(match.frags[a.id] ?? 0, i === 2 ? 1 : 0);
-    assert.equal(match.phase, i === 2 ? "over" : "live");
+    assert.equal(match.phase, "live");
   }
   assert.deepEqual(match.alive, [2, 0]);
-  assert.equal(match.results?.[0].id, a.id);
-  assert.equal(match.results?.[0].damage, 3);
-  assert.equal(match.results?.[0].hits, 3);
+  assert.equal(match.stats[a.id].damage, 3);
+  assert.equal(match.stats[a.id].hits, 3);
   assert.equal(fire(b, 5, 5000), undefined);
+  assert.equal(respawn(match, roster, b.respawnAt! - 1), false);
+  assert.equal(respawn(match, roster, b.respawnAt!), true);
+  assert.equal(b.x, (arenaWidth - spawnInset) / arenaWidth);
+  assert.equal(b.hp, 3);
+  assert.deepEqual(match.alive, [2, 1]);
   assert.deepEqual(start(roster, 6000).frags, {});
   assert.equal(a.ammo, 3);
   assert.equal(b.hp, 3);
   assert.ok(!b.dead);
 });
 
-test("walls absorb missiles and expired rounds ignore shots", () => {
+test("walls absorb missiles and completed rounds ignore shots", () => {
   const a = player("a", 0, 325 / arenaWidth), b = player("b", 1, 570 / arenaWidth);
   a.y = b.y = 300 / arenaHeight;
   const match = start([a,b], 0, lane);
@@ -122,7 +126,8 @@ test("walls absorb missiles and expired rounds ignore shots", () => {
   simulate(match, [a,b], new Map(), shots, 0);
   assert.equal(shots.length, 0);
   b.x = a.x;
-  simulate(match, [a,b], new Map(), [fire(a, 2, cooldown)!], roundTime);
+  match.phase = "over";
+  simulate(match, [a,b], new Map(), [fire(a, 2, cooldown)!], cooldown);
   assert.equal(b.hp, 3);
 });
 

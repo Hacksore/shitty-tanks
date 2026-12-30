@@ -31,10 +31,88 @@ function part(parent: T.Object3D, material: T.Material, x: number, y: number, z:
   return mesh;
 }
 
+const gem = new T.OctahedronGeometry(1);
+const orbit = new T.TorusGeometry(1, .035, 6, 32);
+const reduced = typeof matchMedia !== "undefined" && matchMedia("(prefers-reduced-motion: reduce)");
+
+function nexusModel(group: T.Group, side: number) {
+  const energy = paint(team[side], false);
+  const armor = paint("#374865");
+  const dark = paint("#162035");
+  const white = paint("#e0ffff", false);
+  part(group, dark, 0, 5, 0, 112, 10, 112, cylinder);
+  part(group, energy, 0, 11, 0, 100, 3, 100, cylinder);
+  part(group, armor, 0, 16, 0, 95, 8, 95, cylinder);
+  part(group, dark, 0, 21, 0, 76, 4, 76, cylinder);
+  const crystalPaint = paint(team[side]);
+  const crystal = part(group, crystalPaint, 0, 64, 0, 25, 38, 25, gem);
+  const halo = part(group, energy, 0, 58, 0, 32, 32, 32, orbit);
+  halo.rotation.x = Math.PI / 2;
+  const cells = Array.from({ length: durability.nexus }, (_, i) => {
+    const a = i * Math.PI / 3;
+    const x = 46 * Math.sin(a), z = 46 * Math.cos(a);
+    part(group, armor, x, 21, z, 17, 27, 12).rotation.y = a;
+    const cap = part(group, energy, x, 36, z, 15, 4, 10);
+    cap.rotation.y = a;
+    return cap;
+  });
+  let hitUntil = 0;
+  let health = durability.nexus;
+  return {
+    group,
+    update(hp: number | null, reset: boolean) {
+      if (hp === null) return;
+      if (!reset && hp < health) hitUntil = performance.now() + 150;
+      health = hp;
+      cells.forEach((cell, i) => cell.material = i < hp ? energy : dark);
+      crystal.visible = halo.visible = hp > 0;
+    },
+    animate(now: number) {
+      crystal.material = now < hitUntil ? white : crystalPaint;
+      if (reduced && reduced.matches) return;
+      crystal.rotation.y = now / 1300;
+      crystal.position.y = 66 + Math.sin(now / 420) * 4;
+      halo.position.y = crystal.position.y;
+    },
+  };
+}
+
+// The two industrial islands block the middle and frame the rocket crossing.
+function coolingPlant(group: T.Group, w: number, d: number, trim: string) {
+  const steel = paint("#35465d"), dark = paint("#152438"), edge = paint(trim);
+  part(group, steel, 0, 14, 0, w, 28, d);
+  part(group, edge, 0, 28, 0, w, 4, d);
+  part(group, dark, 0, 31, 0, w-10, 3, d-10);
+  const fans = [-1, 1].map(side => {
+    const z = side * 89;
+    part(group, steel, 0, 34, z, 159, 5, 159, cylinder);
+    part(group, dark, 0, 37, z, 142, 3, 142, cylinder);
+    const rotor = new T.Group();
+    rotor.position.set(0, 40, z);
+    group.add(rotor);
+    for (let i = 0; i < 4; i++) {
+      part(rotor, steel, 0, 0, 0, 130, 2, 16).rotation.y = i * Math.PI / 4;
+    }
+    part(rotor, edge, 0, 3, 0, 35, 6, 35, cylinder);
+    for (const x of [99, 122]) {
+      part(group, steel, side*x, 38, 0, 15, 15, d-32);
+      for (const y of [-144,0,144]) part(group, edge, side*x, 39, y, 18, 18, 10);
+    }
+    return rotor;
+  });
+  return { group, update() {}, animate(now: number) {
+    if (reduced && reduced.matches) return;
+    fans[0].rotation.y = now / 2100;
+    fans[1].rotation.y = -now / 2100;
+  } };
+}
+
 function obstacle(block: Block, trim: string) {
   const { kind, width: w, height: d, x, y } = block;
   const group = new T.Group();
   group.position.set(x + w / 2 - width / 2, 0, y + d / 2 - depth / 2);
+  if (kind === "nexus") return nexusModel(group, block.team!);
+  if (kind === "divider") return coolingPlant(group, w, d, trim);
   if (kind === "edge") return { group, update() {}, animate() {} };
   const crate = kind === "crate";
   const h = kind === "gate" ? 54 : crate ? 24 : kind === "stone" ? 38 : 32;

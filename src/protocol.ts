@@ -3,6 +3,7 @@ export const tick = 50;
 export const keys = { ArrowUp: 1, ArrowLeft: 2, ArrowDown: 4, ArrowRight: 8, KeyW: 1, KeyK: 1, KeyA: 2, KeyH: 2, KeyS: 4, KeyJ: 4, KeyD: 8, KeyL: 8 } as const;
 export const speed = 132;
 export const maxHp = 3;
+export const respawnTime = 5000;
 export const tankRadius = 20;
 export const burstTime = 200;
 export const rechargeTime = 5000;
@@ -18,7 +19,6 @@ export function boosting(p: Player, now: number) {
   return (p.burstUntil ?? 0) > now;
 }
 export const roomPattern = /^[a-z0-9_-]{1,32}$/;
-export const roundTime = 90_000;
 export const teamSize = 5;
 export const cooldown = 600;
 export const magazineSize = 3;
@@ -30,7 +30,7 @@ export type Pack = Point & { kind: "medkit" | "shield" };
 export type Player = Point & {
   id: string; name: string; hp: number; shield?: boolean; aim?: number; team: Team; spectating?: boolean;
   concealed?: boolean; heavy?: boolean; ammo: number; reloadUntil?: number;
-  burstUntil?: number; refillAt?: number; heading?: number; bot?: boolean; dead?: boolean; ready?: number;
+  burstUntil?: number; refillAt?: number; heading?: number; bot?: boolean; dead?: boolean; respawnAt?: number; ready?: number;
 };
 export type PickupKind = Pack["kind"] | typeof pickups[number]["kind"];
 export function canCollect(p: Player, kind: PickupKind, now: number) {
@@ -56,7 +56,7 @@ export type Match = {
   botsEnabled: boolean;
   botModes: [BotMode, BotMode];
   map: Battlefield; frags: Record<string, number>; stats: Record<string, CombatStats>; results?: Result[];
-  phase: "live" | "over"; ends: number; alive: [number, number];
+  phase: "live" | "over"; startedAt: number; restartAt?: number; alive: [number, number];
 };
 export type Missile = Point & { id: number; actor: string; name: string; team: Team; angle: number; heavy?: boolean; bounces?: number };
 export type Play = { actor: string; name: string; team: Team; target?: string; hit: Point; angle: number; concealed?: boolean; detonation?: boolean; reflected?: boolean; blocked?: boolean; hp?: number; teamWipe?: boolean };
@@ -78,18 +78,28 @@ export const gateLanes = [
   { y: 960, name: "South", opensAt: 60_000 },
 ];
 export const maps = [
-  { name: "Foundry", theme: "steel", pairs: 11 },
-  { name: "Glacier Pass", theme: "ice", pairs: 10 },
-  { name: "Sun Temple", theme: "sand", pairs: 12 },
-  { name: "Neon Circuit", theme: "neon", pairs: 11 },
+  { name: "Foundry", theme: "steel" },
+  { name: "Glacier Pass", theme: "ice" },
+  { name: "Sun Temple", theme: "sand" },
+  { name: "Neon Circuit", theme: "neon" },
 ];
 export type Block = Point & {
-  width: number; height: number; kind: "crate" | "reinforced" | "stone" | "reflector" | "bastion" | "edge" | "gate"; hp: number | null;
+  width: number; height: number; team?: Team; kind: "nexus" | "divider" | "crate" | "reinforced" | "stone" | "reflector" | "bastion" | "edge" | "gate"; hp: number | null;
 };
 export type Battlefield = { index: number; walls: Block[] };
-export const durability = { crate: 3, reinforced: 5, stone: null, reflector: null, bastion: null, edge: null, gate: 4 };
+export const durability = { nexus: 6, divider: null, crate: 3, reinforced: 5, stone: null, reflector: null, bastion: null, edge: null, gate: 4 };
 export const spawnInset = 104;
 export const spawnRows = [.5, .375, .625, .25, .75];
+
+export function nexus(map: Battlefield, team: Team) {
+  return map.walls.find(w => w.kind === "nexus" && w.team === team);
+}
+
+export function nexusWinner(map: Battlefield): Team | undefined {
+  const voltDown = nexus(map, 0)?.hp === 0;
+  const emberDown = nexus(map, 1)?.hp === 0;
+  return voltDown === emberDown ? undefined : voltDown ? 1 : 0;
+}
 
 function expanded(blocks: Block[], padding: number) {
   return blocks.map(block => ({

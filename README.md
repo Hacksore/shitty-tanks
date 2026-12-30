@@ -21,7 +21,6 @@ give players the tunnel URL with the same room name. Spectators can host too.
   or **Frozen**. Bot settings carry over between rounds while the room is occupied.
 - Choose a map and click **Reset round** to regenerate cover, respawn everyone
   and clear the round stats without disconnecting anyone.
-- Click **End round** for results followed by the normal map rotation.
 
 Admin access is based on local access to the dev server. Anyone using a browser
 on the host machine can control the room. The dev server requires a direct loopback
@@ -39,8 +38,9 @@ numbers, spaces, hyphens or underscores. The browser remembers your choice.
 By default, every round is **5v5**. Open a room alone to play alongside four bots against
 five bots. New arrivals replace bots, and bots take over disconnected players.
 Bots use A* to navigate around cover and recalculate routes as targets move
-or destructible walls break. They can pursue opponents through the
-fog, but only aim and fire at enemies their team can see.
+or destructible walls break. They push toward the enemy Nexus and engage
+visible opponents along the way. They target exposed parts of the crystal
+and rotate flanking runs between lanes after the 30-second mark.
 
 The camera follows your tank at 2.45× zoom. The minimap shows your view
 as a rectangle, your tank in white, teammates in blue and visible enemies
@@ -52,7 +52,7 @@ while enemy tanks, incoming missiles and pickups disappear outside vision.
 You keep team vision after elimination. Spectators and the round-end screen
 show the whole arena.
 
-The top scoreboard shows survivors. Click Scoreboard or press **B** to
+The top scoreboard shows remaining Nexus HP. Click Scoreboard or press **B** to
 toggle the live frag rankings. The player who lands the killing shot earns
 one frag. Frags stay with players across swaps and reset each round.
 The team buttons show human seats taken.
@@ -64,16 +64,22 @@ in 1.8 seconds. Press **R** to reload early. The bottom HUD shows your health,
 ammo, reload countdown, boost cooldown, shield and pickup hints. Holding fire resumes shooting after reload.
 
 Each team starts behind five indestructible barriers in its own base. Drive
-up or down to reach a gap before advancing or shooting across the arena.
+up or down to reach a gap, then push the north or south lane. The rocket
+plaza connects both lanes between the cooling plants. The diamonds on the
+minimap mark each base’s Nexus.
 
 Living tanks block allies and enemies alike. You can slide around another tank,
 but boosting and missile knockback cannot carry you through it. Eliminated tanks
 and spectators leave the path clear.
 
 Each tank starts with 3 HP. Missiles deal 1 damage, pass through
-allies and stop at walls. Destroy all enemy tanks to win. At 90 seconds the
-team with more survivors wins, with a draw on equal counts. Tanks respawn
-at full health after a six-second intermission. The results table shows each
+allies and stop at walls. Tanks respawn at a free base pad after five seconds,
+including after a team wipe.
+
+**Destroy the enemy Nexus to win.** Each crystal has 6 HP. Each direct enemy
+hit removes 1 HP, including heavy rockets. Friendly fire and splash leave it
+intact. The clock shows elapsed time. Rounds have no time limit and end only
+when a Nexus falls. If both fall on the same tick, the round is a draw. Both bases reset after a six-second intermission. The results table shows each
 player’s frags, damage dealt, shots fired, hits and accuracy. Shield impacts
 count as hits but deal no damage.
 
@@ -133,10 +139,9 @@ missiles against moving tanks and cover in a shared 1920 × 1280 arena.
 Invite copies the room link. Choose Volt, Ember, or Spectate with the room
 controls, or use `?role=volt`, `?role=ember` or `?role=spectate`. Automatic
 placement prefers a living bot on the team with fewer humans. If only eliminated
-bots remain, you take a seat for the next round. If the other team is full, a living player
+bots remain, you inherit the respawn timer. If the other team is full, a living player
 can switch by trading tanks with the living opponent closest to their lane.
-Both tanks keep their positions, HP and cooldowns. Eliminated players wait
-until the next round. When all ten seats have humans,
+Both tanks keep their positions, HP and cooldowns. Eliminated players can change teams after respawning. When all ten seats have humans,
 new arrivals spectate and can choose a team when a spot opens. Up to 100 people
 can connect to each room, including spectators.
 

@@ -53,12 +53,19 @@ test("routes adapt to target motion and destruction even when another wall still
   assert.ok(nextWaypoint(map, bot, target)!.x > .5);
 });
 
-test("all five spawn lanes reach firing range on each map theme", () => {
+test("bots from all five spawns push into Nexus firing range on both sides", () => {
   let seed = 42;
   const random = () => ((seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 2 ** 32);
   for (const index of maps.keys()) {
     const map = generateMap(index, random);
     const x = spawnInset / arenaWidth;
-    for (const y of spawnRows) pursue(map, { x, y }, { x: 1 - x, y });
+    for (const team of [0, 1] as const) for (const y of spawnRows) {
+      const bot: Player = { x: team ? 1-x : x, y, id: "b1", bot: true, name: "Bot", team, hp: 3, ammo: 3 };
+      for (let i = 0; i < 400 && bot.aim === undefined; i++) advanceBot(bot, [bot], i * tick, map);
+      assert.ok(bot.aim !== undefined);
+      const hit = obstruction(bot, 500 * Math.cos(bot.aim) / arenaWidth, 500 * Math.sin(bot.aim) / arenaHeight, geometry(map).missileWalls);
+      assert.equal(hit?.wall.block.kind, "nexus");
+      assert.notEqual(hit?.wall.block.team, team);
+    }
   }
 });

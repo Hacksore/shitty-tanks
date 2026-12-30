@@ -1,7 +1,7 @@
 import { createScene, pickupPlatforms } from "./scene";
 import { outline } from "./harbor";
 import { cameraView, direction, project, span, tilt, rise, fireHeight } from "./projection";
-import { geometry, obstruction, sees, visionRadius, blastRadius, maxHp, canCollect, ammoAt, magazineSize, reloadTime, arenaWidth, arenaHeight, maps, type Battlefield, type Point, heading, aimPath, gateLanes, roundTime, type Play, cooldown, type Missile, boosting, rechargeTime, teams, type Match, type Player, type Team } from "../protocol";
+import { durability, nexus, nexusWinner, geometry, obstruction, sees, visionRadius, blastRadius, maxHp, canCollect, ammoAt, magazineSize, reloadTime, arenaWidth, arenaHeight, maps, type Battlefield, type Point, heading, aimPath, gateLanes, type Play, cooldown, type Missile, boosting, rechargeTime, teams, type Match, type Player, type Team } from "../protocol";
 import { createTank } from "./cursor";
 
 export const get = (id: string) => document.getElementById(id)!;
@@ -63,6 +63,21 @@ function paintMinimap(me?: Player) {
   radar.fillStyle = "#14263c";
   radar.fillRect(0, 0, width, height);
   radar.drawImage(miniLight.canvas, 0, 0, width, height);
+  for (const wall of terrain?.walls ?? []) {
+    if (wall.kind !== "divider" && wall.kind !== "nexus") continue;
+    radar.beginPath();
+    for (const [dx, dy] of [[0,0], [1,0], [1,1], [0,1]]) {
+      const p = project({ x: (wall.x + dx * wall.width) / arenaWidth,
+        y: (wall.y + dy * wall.height) / arenaHeight }, 0);
+      radar.lineTo(p.x * width, p.y * height);
+    }
+    radar.closePath();
+    radar.fillStyle = wall.kind === "divider" ? "#081525" : wall.team ? "#ffe16b" : "#59baff";
+    radar.fill();
+    radar.strokeStyle = wall.kind === "divider" ? "#45647c" : "#ffffff";
+    radar.lineWidth = 2;
+    radar.stroke();
+  }
   radar.restore();
   radar.lineWidth = 2;
   radar.strokeStyle = "#648ba2";
@@ -85,6 +100,32 @@ function paintMinimap(me?: Player) {
   }
 }
 
+function healthBar(max: number, label = "") {
+  const node = document.createElement("div");
+  node.className = "health";
+  const segments = Array.from({ length: max }, () => document.createElement("i"));
+  node.append(...segments);
+  return {
+    node,
+    update(hp: number) {
+      if (node.dataset.hp === String(hp)) return;
+      node.dataset.hp = String(hp);
+      node.setAttribute("aria-label", `${label}${hp} of ${max} HP`);
+      segments.forEach((segment, i) => segment.classList.toggle("filled", i < hp));
+    },
+  };
+}
+
+const nexusBars = ([0, 1] as const).map(team => {
+  const bar = healthBar(durability.nexus, teams[team] + " Nexus ");
+  bar.node.classList.add("nexusHealth");
+  bar.node.dataset.team = String(team);
+  bar.node.setAttribute("role", "img");
+  bar.node.hidden = true;
+  overlay.append(bar.node);
+  return { ...bar, team };
+});
+
 function layoutNameplates() {
   const field = overlay;
   const width = field.clientWidth, height = field.clientHeight;
@@ -98,6 +139,12 @@ function layoutNameplates() {
     return { tag, local, x, y, w, h, left: Math.max(3, Math.min(width - w - 3, x - w / 2)) };
   }).sort((a, b) => Number(b.local) - Number(a.local) || a.y - b.y);
   const occupied = tanks.map(t => ({ left: t.x - gap, right: t.x + gap, top: t.y - gap, bottom: t.y + gap }));
+  for (const { node } of nexusBars) {
+    if (node.hidden) continue;
+    const bottom = node.offsetTop;
+    const left = node.offsetLeft - node.offsetWidth / 2;
+    occupied.push({ left, right: left + node.offsetWidth, top: bottom - node.offsetHeight, bottom });
+  }
   for (const t of tanks) {
     const right = t.left + t.w;
     const above = t.y - gap - t.h, below = t.y + gap;
@@ -240,6 +287,21 @@ function paintFog(me: Player | undefined, over: boolean) {
   mask.filter = "blur(5px)";
   mask.drawImage(light.canvas, 0, 0);
   mask.restore();
+  // Light just the elevated crystals. Scouts still determine all visibility.
+  for (const wall of terrain.walls) {
+    if (wall.kind !== "nexus") continue;
+    const p = project({ x: (wall.x + wall.width / 2) / arenaWidth, y: .5 }, 60);
+    const radius = 105 * fog.width / span;
+    mask.save();
+    mask.globalCompositeOperation = "destination-out";
+    mask.translate(p.x * fog.width, p.y * fog.height);
+    const glow = mask.createRadialGradient(0, 0, radius * .45, 0, 0, radius);
+    glow.addColorStop(0, "#000");
+    glow.addColorStop(1, "#0000");
+    mask.fillStyle = glow;
+    mask.fillRect(-radius, -radius, radius * 2, radius * 2);
+    mask.restore();
+  }
 }
 
 export function drawScene(me: Player | undefined, returns: number[], now: number, over: boolean, pointer?: Point) {
@@ -260,13 +322,22 @@ export function drawScene(me: Player | undefined, returns: number[], now: number
   world.draw(view);
 }
 
-function place(node: HTMLElement, point: Point) {
-  const screen = project(point);
+function place(node: HTMLElement, point: Point, height = fireHeight) {
+  const screen = project(point, height);
   node.style.left = screen.x * 100 + "%";
   node.style.top = screen.y * 100 + "%";
 }
 export function renderMap(map: Battlefield, reset: boolean) {
   const { name, theme } = maps[map.index];
+  for (const bar of nexusBars) {
+    const core = nexus(map, bar.team);
+    bar.node.hidden = !core?.hp;
+    if (!core) continue;
+    const center = { x: (core.x + core.width / 2) / arenaWidth, y: (core.y + core.height / 2) / arenaHeight };
+    place(bar.node, center, 122);
+    bar.update(core.hp ?? 0);
+    if (!reset && terrain && core.hp === 0 && nexus(terrain, bar.team)?.hp) heavyImpact(center);
+  }
   if (reset) {
     document.body.dataset.theme = theme;
     write(get("mapName"), name);
@@ -342,6 +413,13 @@ function paintPads(me: Player, returns: number[], now: number, over: boolean, po
   }
   if (pointer && !over && terrain) {
     for (const wall of terrain.walls) {
+      if (wall.kind === "nexus" && wall.team !== undefined) {
+        const point = { x: (wall.x + wall.width / 2) / arenaWidth, y: .5 };
+        if (distance(pointer, point) < 80) {
+          const action = me.spectating ? teams[wall.team] : me.team === wall.team ? "Defend" : "Destroy";
+          hovered = `${action} Nexus · ${wall.hp} HP`;
+        }
+      }
       if (wall.kind !== "reflector" && wall.kind !== "gate") continue;
       const x = pointer.x * arenaWidth - wall.x;
       const z = pointer.y * arenaHeight - wall.y;
@@ -455,11 +533,8 @@ export function avatar(player: Player, local = false) {
   plate.className = "nameplate";
   const name = document.createElement("span");
   name.className = "playerName";
-  const health = document.createElement("div");
-  health.className = "health";
-  const segments = Array.from({ length: maxHp }, () => document.createElement("i"));
-  health.append(...segments);
-  plate.append(name, health);
+  const health = healthBar(maxHp);
+  plate.append(name, health.node);
   tag.append(plate);
   const guide = local ? document.createElement("div") : undefined;
   const bounce = local ? document.createElement("div") : undefined;
@@ -516,11 +591,7 @@ export function avatar(player: Player, local = false) {
         cursor.team(p.team);
       }
       tag.classList.toggle("shielded", !!p.shield);
-      if (health.dataset.hp !== String(p.hp)) {
-        health.dataset.hp = String(p.hp);
-        health.setAttribute("aria-label", p.hp + " of " + maxHp + " HP");
-        segments.forEach((segment, i) => segment.classList.toggle("filled", i < p.hp));
-      }
+      health.update(p.hp);
       write(name, p.name);
     },
     remove() {
@@ -532,30 +603,33 @@ export function avatar(player: Player, local = false) {
 }
 
 export function scoreboard(match: Match, me: Player, now: number) {
-  const { phase, alive, ends } = match;
-  const secs = Math.max(0, Math.ceil((ends - now) / 1000));
-  const over = phase === "over";
-  const winner = alive[0] === alive[1] ? "Draw" : teams[alive[0] > alive[1] ? 0 : 1] + " wins";
+  const { startedAt, restartAt } = match;
+  const over = match.phase === "over";
+  const secs = Math.max(0, restartAt === undefined
+    ? Math.floor((now - startedAt) / 1000)
+    : Math.ceil((restartAt - now) / 1000));
+  const victor = nexusWinner(match.map);
+  const winner = victor === undefined ? "Draw" : teams[victor] + " wins";
   write(get("clock"), Math.floor(secs / 60) + ":" + String(secs % 60).padStart(2, "0"));
   const warning = gateLanes.find(lane => {
-    const remaining = ends - roundTime + lane.opensAt - now;
+    const remaining = startedAt + lane.opensAt - now;
     return !over && remaining > 0 && remaining <= 5000 && match.map.walls.some(w =>
       w.kind === "gate" && w.hp && w.y + w.height/2 === lane.y);
   });
-  write(get("mapName"), warning ? `${warning.name} gates open in ${Math.ceil((ends-roundTime+warning.opensAt-now)/1000)}s` : maps[match.map.index].name);
+  write(get("mapName"), warning ? `${warning.name} gates open in ${Math.ceil((startedAt + warning.opensAt - now)/1000)}s` : maps[match.map.index].name);
   get("mapName").classList.toggle("warning", !!warning);
-  write(get("mode"), over ? "Rematch" : "Alive");
-  write(get("volt"), String(alive[0]));
-  write(get("ember"), String(alive[1]));
+  write(get("mode"), over ? "Rematch" : "Nexus HP");
+  write(get("volt"), String(nexus(match.map, 0)?.hp ?? 0));
+  write(get("ember"), String(nexus(match.map, 1)?.hp ?? 0));
   write(get("identity"), (me.spectating ? "Watching" : teams[me.team]) + " / " + me.name);
   const team = me.spectating ? "watch" : String(me.team);
   if (get("identity").dataset.team !== team) get("identity").dataset.team = team;
   write(get("winner"), winner);
   write(get("rematch"), "Next round in " + secs + "s");
   write(get("hint"), over ? "Round complete" : me.spectating ? "Spectating" :
-    me.dead ? "Eliminated · Watching" : `${me.hp} / 3 HP`);
+    me.dead ? `Respawning in ${Math.max(0, Math.ceil(((me.respawnAt ?? now) - now) / 1000))}s` : `${me.hp} / 3 HP`);
   write(get("rules"), me.spectating ? "Choose a team to join" :
-    me.dead ? "Back next round" : "WASD / ↑↓←→ move · Click / Space / X fire · R reload · Shift boost");
+    me.dead ? "Defend your Nexus" : "WASD / ↑↓←→ move · Click / Space / X fire · R reload · Shift boost");
 }
 
 

@@ -29,11 +29,11 @@ test("only local same-origin host requests can administer a live room", { timeou
       method, headers: { "x-game-master": "1", ...headers },
     }).then(r => r.status);
   }
-  assert.equal(await post("end"), 403);
-  assert.equal(await post("end", { origin: "https://dev.pi.gg" }), 403);
-  assert.equal(await post("end", { origin, "cf-connecting-ip": "192.0.2.1" }), 403);
-  assert.equal(await post("end", { origin, "x-forwarded-host": "localhost" }), 403);
-  assert.equal(await post("end", { origin }, "GET"), 403);
+  assert.equal(await post("reset&map=0"), 403);
+  assert.equal(await post("reset&map=0", { origin: "https://dev.pi.gg" }), 403);
+  assert.equal(await post("reset&map=0", { origin, "cf-connecting-ip": "192.0.2.1" }), 403);
+  assert.equal(await post("reset&map=0", { origin, "x-forwarded-host": "localhost" }), 403);
+  assert.equal(await post("reset&map=0", { origin }, "GET"), 403);
   assert.equal(await post("reset&map=4", { origin }), 400);
   assert.equal(await post("bots&team=2&mode=frozen", { origin }), 400);
   assert.equal(await post("bots&team=1&mode=unknown", { origin }), 400);
@@ -82,8 +82,5 @@ test("only local same-origin host requests can administer a live room", { timeou
   assert.deepEqual(full.match.alive, [5, 5]);
   assert.equal(full.players.filter(p => p.bot).length, 9);
   assert.deepEqual(full.match.botModes, ["active", "frozen"]);
-  const ended = next("match");
-  assert.equal(await post("end", { origin }), 204);
-  assert.equal((await ended).match.phase, "over");
-  assert.equal(await post("end", { origin }), 409);
+  assert.equal(await post("end", { origin }), 400);
 });

@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { createServer } from "vite";
-import { capacity, type Update } from "../src/protocol.ts";
+import { arenaWidth, nexus, capacity, type Update } from "../src/protocol.ts";
 
-test("5v5 team swaps, bot replacement, elimination, rematch, spectators and room capacity", { timeout: 60000 }, async t => {
+test("5v5 team swaps, bot replacement, Nexus victory, rematch, spectators and room capacity", { timeout: 60000 }, async t => {
   const server = await createServer({ server: { port: 0, host: "127.0.0.1" }, logLevel: "error" });
   await server.listen();
   const sockets: WebSocket[] = [];
@@ -114,47 +114,44 @@ test("5v5 team swaps, bot replacement, elimination, rematch, spectators and room
     await swapped;
   }
 
-  // Move both teams up 11 ticks into the openings between base walls.
-  for (let i = 0; i < 11; i++) {
-    await Promise.all([first, second, ...others].map(async ({ socket, update }) => {
-      assert.equal(update.type, "welcome");
-      const step = waitFor(socket, u => u.type === "move" && u.players.some(p => p.id === update.id));
-      socket.send("1");
-      socket.send("0");
-      await step;
-    }));
+  // Take the north bypass, turn into the enemy base and fire two magazines.
+  const attacker = [first, ...others].find(({ update }) => update.type === "welcome" &&
+    update.players.some(p => p.id === update.id && p.team === 0 && p.y === .25))!;
+  assert.equal(attacker.update.type, "welcome");
+  const attackerId = attacker.update.id;
+  for (let i = 0; i < 14; i++) {
+    const step = waitFor(attacker.socket, u => u.type === "move" && u.players.some(p => p.id === attackerId));
+    attacker.socket.send("1");
+    attacker.socket.send("0");
+    await step;
   }
-  // All five Volt players fire down their lanes.
-  const volt = [first, ...others].filter(({ update }) => {
-    assert.equal(update.type, "welcome");
-    const { id, players } = update;
-    return players.some(p => p.id === id && p.team === 0);
-  });
-  assert.equal(volt.length, 5);
-  const wipe = waitFor(viewer.socket, u => u.type === "match" && u.match.phase === "over" &&
-    u.match.alive[1] === 0 && u.match.results?.length === 10 &&
-    u.match.results.filter(p => p.team === 0).every(p => p.shots >= 3 && p.hits === 3 && p.damage === 3) &&
-    u.players.filter(p => !p.spectating && p.team === 0).every(p => u.match.frags[p.id] === 1) &&
-    u.players.filter(p => p.dead).length === 5);
-  function drive() {
-    for (const c of volt) c.socket.send("fire:0");
-  }
-  drive();
-  const steering = setInterval(drive, 250);
+  const inBase = waitFor(attacker.socket, u => u.type === "move" &&
+    u.players.some(p => p.id === attackerId && p.x * arenaWidth >= 1480));
+  attacker.socket.send("8");
+  const steering = setInterval(() => attacker.socket.send("8"), 400);
   t.after(() => clearInterval(steering));
-  await wipe;
+  await inBase;
   clearInterval(steering);
+  attacker.socket.send("0");
+  const win = waitFor(viewer.socket, u => u.type === "match" && u.match.phase === "over" &&
+    nexus(u.match.map, 1)?.hp === 0 && nexus(u.match.map, 0)?.hp === 6 &&
+    u.match.results?.length === 10 && u.match.stats[attackerId]?.damage === 6 &&
+    u.match.alive.every(n => n === 5));
+  const shooting = setInterval(() => attacker.socket.send("fire:1.30"), 150);
+  t.after(() => clearInterval(shooting));
+  await win;
+  clearInterval(shooting);
 
   const replaced = waitFor(viewer.socket, u => u.type === "match" &&
-    u.players.some(p => p.bot && p.dead && p.team === 1) && !u.players.some(p => p.id === id));
+    u.players.some(p => p.bot && !p.dead && p.team === 1) && !u.players.some(p => p.id === id));
   second.socket.close();
   await replaced;
   const filled = waitFor(viewer.socket, u => u.type === "match" &&
-    u.players.some(p => p.id === viewerId && p.dead && !p.spectating));
+    u.players.some(p => p.id === viewerId && !p.dead && !p.spectating));
   viewer.socket.send("ember");
   await filled;
   const restarted = waitFor(first.socket, u => u.type === "match" && u.match.phase === "live" &&
-    u.match.map.index !== initial.match.map.index && u.match.alive.every(n => n === 5) && !Object.keys(u.match.frags).length &&
+    u.match.map.index !== initial.match.map.index && nexus(u.match.map, 1)?.hp === 6 && u.match.alive.every(n => n === 5) && !Object.keys(u.match.frags).length &&
     u.players.every(p => !p.dead && (p.concealed || (p.hp === 3 && p.ammo === 3))));
   await restarted;
 

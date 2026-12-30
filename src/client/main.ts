@@ -1,7 +1,7 @@
 import { unproject, worldKeys } from "./projection";
 import type { Effect } from "./sound";
 import { drawScene, follow, announceDeath, leaderboard, avatar, renderPacks, renderMissiles, renderMap, impactEffect, paintHotbar, get, log, scoreboard, write } from "./arena";
-import { maps, gateLanes, botModes, type Draft, type PromptLog, type Snapshot, canFire, heading, type Point, capacity, teamSize, roomPattern, tick, type Match, type Player, keys, teams, type Update } from "../protocol";
+import { nexusWinner, maps, gateLanes, botModes, type Draft, type PromptLog, type Snapshot, canFire, heading, type Point, capacity, teamSize, roomPattern, tick, type Match, type Player, keys, teams, type Update } from "../protocol";
 
 // Audio is optional. Start networking even if the sound module fails to load.
 const soundButton = document.querySelector<HTMLButtonElement>("#sound")!;
@@ -49,7 +49,6 @@ const admin = get("admin");
 const botFill = admin.querySelector<HTMLSelectElement>("#botFill")!;
 const botSelectors = admin.querySelectorAll<HTMLSelectElement>("[data-team] select");
 const mapSelector = admin.querySelector<HTMLSelectElement>("#adminMap")!;
-const endButton = admin.querySelector<HTMLButtonElement>("#endRound")!;
 function syncAdmin(newRound: boolean) {
   if (!ownerPage) return;
   botFill.value = String(match.botsEnabled);
@@ -58,7 +57,6 @@ function syncAdmin(newRound: boolean) {
     selector.disabled = !match.botsEnabled;
   });
   if (newRound) mapSelector.value = String(match.map.index);
-  endButton.disabled = match.phase !== "live";
 }
 
 if (ownerPage) {
@@ -86,7 +84,7 @@ if (ownerPage) {
         method: "POST", headers: { "X-Game-Master": "1" }, redirect: "error", signal: AbortSignal.timeout(5000),
       });
       write(feedback, response.status === 204 ? "Applied to #" + room :
-        response.status === 403 ? "Local access required" : "Room unavailable or round already over");
+        response.status === 403 ? "Local access required" : "Room unavailable");
     } catch {
       write(feedback, "Could not reach the room");
     } finally {
@@ -101,7 +99,6 @@ if (ownerPage) {
     selector.onchange = () => void command("bots", { team: String(i), mode: selector.value });
   });
   get("resetRound").onclick = () => void command("reset", { map: mapSelector.value });
-  endButton.onclick = () => void command("end");
 } else {
   get("adminButton").remove();
   admin.remove();
@@ -227,12 +224,18 @@ function updateRoom(update: Update) {
     if (update.type !== "move") {
       offset = update.now - Date.now();
       if (update.type === "match" && (newRound || match.phase !== update.match.phase)) {
-        const [volt, ember] = update.match.alive;
+        const victor = nexusWinner(update.match.map);
         if (newRound) play("start");
-        else if (volt === ember || local?.player.spectating) play("draw", .8, .22);
-        else play(local?.player.team === (volt > ember ? 0 : 1) ? "win" : "loss", .85, .22);
+        else if (victor === undefined || local?.player.spectating) play("draw", .8, .22);
+        else play(local?.player.team === victor ? "win" : "loss", .85, .22);
       }
       if (!newRound) {
+        const damaged = update.match.map.walls.find((w, i) =>
+          w.kind === "nexus" && w.hp !== match.map.walls[i]?.hp);
+        if (damaged && damaged.team !== undefined) {
+          play(damaged.hp ? "hit" : "blast", .8);
+          flash(teams[damaged.team] + " Nexus " + (damaged.hp ? `· ${damaged.hp} HP` : "destroyed"));
+        }
         const opened = update.match.map.walls.find((w,i) => w.kind === "gate" && w.hp === 0 && match.map.walls[i]?.hp);
         if (opened) {
           const lane = gateLanes.find(l => l.y === opened.y + opened.height/2);
@@ -244,7 +247,7 @@ function updateRoom(update: Update) {
       match = update.match;
       syncAdmin(newRound);
       if (newRound || match.phase === "over") showScores = undefined;
-      if (newRound && match.phase === "live") flash(match.botsEnabled ? `${teamSize}v${teamSize} · Last team standing` : "Humans only · Bots off");
+      if (newRound && match.phase === "live") flash("Destroy the enemy Nexus · 6 HP");
       const ids = new Set(update.players.map(p => p.id));
       for (const [id, view] of players) {
         if (ids.has(id)) continue;
@@ -271,7 +274,7 @@ function updateRoom(update: Update) {
       if (!!view.player.spectating !== !!p.spectating || view.player.team !== p.team) {
         log(`${p.name} ${p.spectating ? "is spectating" : "joined " + teams[p.team]}`, p.spectating ? undefined : p.team);
       }
-      const relocated = newRound || view.player.team !== p.team || !!view.player.concealed !== !!p.concealed;
+      const relocated = newRound || (!!view.player.dead && !p.dead) || view.player.team !== p.team || !!view.player.concealed !== !!p.concealed;
       if (self) {
         local = view;
         if (relocated || !!view.player.spectating !== !!p.spectating) {
