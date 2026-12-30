@@ -19,7 +19,7 @@ export function createStreak() {
 const rate = 16000;
 const effects = {
   boost: [180, 115, 860, .22],
-  dodge: [115, 940, 210, .16],
+  deflect: [115, 940, 210, .16],
   refill: [155, 610, 1820, 0],
   fire: [155, 330, 56, .38],
   hit: [200, 205, 42, .75],

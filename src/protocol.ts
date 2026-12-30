@@ -5,12 +5,6 @@ export const speed = 132;
 export const maxHp = 3;
 export const tankRadius = 20;
 export const burstTime = 200;
-export const dodgeTime = 180;
-export const dodgeCooldown = 2500;
-export type Dodge = "q" | "e";
-export function dodging(p: Player, now: number) {
-  return (p.dodgeUntil ?? 0) > now;
-}
 export const rechargeTime = 5000;
 export const pickupTime = 8000;
 export const pickups = [
@@ -33,7 +27,6 @@ export type Pack = Point & { kind: "medkit" | "shield" };
 export type Player = Point & {
   id: string; name: string; hp: number; shield?: boolean; aim?: number; team: Team; spectating?: boolean;
   ammo: number; reloadUntil?: number;
-  dodgeUntil?: number; dodgeReady?: number;
   burstUntil?: number; refillAt?: number; heading?: number; bot?: boolean; dead?: boolean; ready?: number;
 };
 // The room can sleep while reloading. Both sides derive the refill from server time.
@@ -41,7 +34,7 @@ export function ammoAt(p: Player, now: number) {
   return p.reloadUntil !== undefined && now >= p.reloadUntil ? magazineSize : p.ammo;
 }
 export function canFire(p: Player, now: number) {
-  return !p.dead && !p.spectating && !dodging(p, now) && (p.ready ?? 0) <= now && ammoAt(p, now) > 0;
+  return !p.dead && !p.spectating && (p.ready ?? 0) <= now && ammoAt(p, now) > 0;
 }
 export type CombatStats = { shots: number; hits: number; damage: number };
 export type Result = Pick<Player, "id" | "name" | "team" | "bot"> & CombatStats & { frags: number };
@@ -49,8 +42,8 @@ export type Match = {
   map: Battlefield; frags: Record<string, number>; stats: Record<string, CombatStats>; results?: Result[];
   phase: "live" | "over"; ends: number; alive: [number, number];
 };
-export type Missile = Point & { id: number; actor: string; name: string; team: Team; angle: number };
-export type Play = { actor: string; name: string; team: Team; target?: string; hit: Point; angle: number; blocked?: boolean; hp?: number; teamWipe?: boolean };
+export type Missile = Point & { id: number; actor: string; name: string; team: Team; angle: number; bounces?: number };
+export type Play = { actor: string; name: string; team: Team; target?: string; hit: Point; angle: number; reflected?: boolean; blocked?: boolean; hp?: number; teamWipe?: boolean };
 export type Update =
   | { type: "welcome"; id: string; players: Player[]; missiles: Missile[]; match: Match; now: number; packs: Pack[]; returns: number[] }
   | { type: "match"; players: Player[]; missiles: Missile[]; match: Match; now: number; packs: Pack[]; returns: number[]; plays?: Play[] }
@@ -69,10 +62,10 @@ export const maps = [
   { name: "Neon Circuit", theme: "neon", pairs: 6 },
 ];
 export type Block = Point & {
-  width: number; height: number; kind: "crate" | "reinforced" | "stone" | "bastion"; hp: number | null;
+  width: number; height: number; kind: "crate" | "reinforced" | "stone" | "reflector" | "bastion"; hp: number | null;
 };
 export type Battlefield = { index: number; walls: Block[] };
-export const durability = { crate: 3, reinforced: 5, stone: null, bastion: null };
+export const durability = { crate: 3, reinforced: 5, stone: null, reflector: null, bastion: null };
 export const spawnInset = 104;
 export const spawnRows = [.5, .31, .69, .12, .88];
 

@@ -1,4 +1,6 @@
-import { ammoAt, magazineSize, reloadTime, arenaWidth, arenaHeight, maps, durability, type Battlefield, type Point, heading, guideLength, type Play, dodgeCooldown, dodgeTime, burstTime, cooldown, type Missile, type Pack, dodging, boosting, pickups, rechargeTime, teams, type Match, type Player, type Team } from "../protocol";
+import { createScene } from "./scene";
+import { direction, project, span } from "./projection";
+import { ammoAt, magazineSize, reloadTime, arenaWidth, arenaHeight, maps, type Battlefield, type Point, heading, guideLength, type Play, cooldown, type Missile, type Pack, boosting, pickups, rechargeTime, teams, type Match, type Player, type Team } from "../protocol";
 import { createTank } from "./cursor";
 
 export const get = (id: string) => document.getElementById(id)!;
@@ -21,37 +23,24 @@ function layer(name: string) {
   return node;
 }
 
-const obstacles: HTMLElement[] = [];
+const world = createScene(get("field"));
+export const drawScene = world.draw;
+
+function place(node: HTMLElement, point: Point) {
+  const screen = project(point);
+  node.style.left = screen.x * 100 + "%";
+  node.style.top = screen.y * 100 + "%";
+}
 export function renderMap(map: Battlefield, reset: boolean) {
   const { name, theme } = maps[map.index];
   if (reset) {
     document.body.dataset.theme = theme;
     write(get("mapName"), name);
-    get("field").querySelectorAll(".wall, .burst").forEach(node => node.remove());
-    obstacles.length = 0;
+    get("field").querySelectorAll(".burst").forEach(node => node.remove());
     get("combat").replaceChildren();
     get("incoming").textContent = "";
   }
-  map.walls.forEach(({ x, y, width, height, kind, hp }, i) => {
-    let wall = obstacles[i];
-    if (!wall) {
-      wall = obstacles[i] = layer("wall game " + kind);
-      if (kind === "bastion") wall.dataset.team = x < arenaWidth / 2 ? "0" : "1";
-      wall.style.left = x / arenaWidth * 100 + "%";
-      wall.style.top = y / arenaHeight * 100 + "%";
-      wall.style.width = width / arenaWidth * 100 + "%";
-      wall.style.height = height / arenaHeight * 100 + "%";
-      wall.setAttribute("aria-hidden", "true");
-    }
-    const damage = hp === null ? 0 : durability[kind]! - hp;
-    if (wall.dataset.damage === String(damage)) return;
-    wall.dataset.damage = String(damage);
-    wall.style.setProperty("--cracks", String(Math.min(1, damage * .48)));
-    if (damage && hp && !matchMedia("(prefers-reduced-motion: reduce)").matches) {
-      wall.animate([{ filter: "brightness(2.5)" }, { filter: "none" }], 180);
-    }
-    wall.hidden = hp === 0;
-  });
+  world.map(map, reset);
 }
 
 let incomingTimer = 0;
@@ -88,15 +77,13 @@ export function renderPacks(points: Pack[]) {
     const pack = packs[i] ??= layer(p.kind);
     pack.className = p.kind;
     pack.setAttribute("aria-label", p.kind === "shield" ? "Shield · Blocks one missile" : "Health pack +1 HP");
-    pack.style.left = p.x * 100 + "%";
-    pack.style.top = p.y * 100 + "%";
+    place(pack, p);
   });
 }
 
 const bolts = pickups.map(({ x, y }) => {
   const bolt = layer("bolt game");
-  bolt.style.left = x * 100 + "%";
-  bolt.style.top = y * 100 + "%";
+  place(bolt, { x, y });
   bolt.setAttribute("aria-hidden", "true");
   return bolt;
 });
@@ -121,19 +108,15 @@ export function paintHotbar(me: Player, returns: number[], now: number, over: bo
   });
   hotbar.hidden = over || !!me.spectating || !!me.dead;
   if (hotbar.hidden) return;
-  const evade = (me.dodgeUntil ?? 0) - now;
   const ammo = ammoAt(me, now);
   const reload = (me.reloadUntil ?? 0) - now;
   const delay = (me.ready ?? 0) - now;
-  paintSlot("missile", reload > 0 ? reload : Math.max(delay, evade),
-    reload > 0 ? reloadTime : evade > delay ? dodgeTime : cooldown);
+  paintSlot("missile", reload > 0 ? reload : delay,
+    reload > 0 ? reloadTime : cooldown);
   get("missile").classList.toggle("reloading", reload > 0);
   write(get("rounds"), `${ammo}/${magazineSize}`);
   get("ammo").querySelectorAll("i").forEach((pip, i) => pip.classList.toggle("loaded", i < ammo));
-  paintSlot("boost", Math.max((me.refillAt ?? 0) - now, evade), evade > 0 && !me.refillAt ? dodgeTime : rechargeTime, boosting(me, now));
-  const dodge = (me.dodgeReady ?? 0) - now;
-  const burst = (me.burstUntil ?? 0) - now;
-  paintSlot("dodge", Math.max(dodge, burst), burst > dodge ? burstTime : dodgeCooldown, dodging(me, now));
+  paintSlot("boost", (me.refillAt ?? 0) - now, rechargeTime, boosting(me, now));
 }
 
 const projectiles = new Map<number, HTMLElement>();
@@ -149,21 +132,19 @@ export function renderMissiles(missiles: Missile[]) {
     if (!node) {
       node = layer("missile");
       node.dataset.team = String(m.team);
-      node.style.transform = `translate(-50%,-50%) rotate(${m.angle}rad)`;
       projectiles.set(m.id, node);
     }
-    node.style.left = m.x * 100 + "%";
-    node.style.top = m.y * 100 + "%";
+    node.style.transform = `translate(-50%,-50%) rotate(${direction(m.angle).angle}rad)`;
+    place(node, m);
   }
 }
 
 export function impactEffect(play: Play, victim?: Player, self = false) {
   const lethal = play.hp === 0;
   const center = lethal && victim ? victim : play.hit;
-  const burst = layer("burst " + (lethal ? "wreck" : play.blocked ? "deflect" : victim ? "strike" : "ricochet"));
+  const burst = layer("burst " + (lethal ? "wreck" : play.reflected ? "reflection" : play.blocked ? "deflect" : victim ? "strike" : "ricochet"));
   burst.dataset.team = String(victim?.team ?? play.team);
-  burst.style.left = center.x * 100 + "%";
-  burst.style.top = center.y * 100 + "%";
+  place(burst, center);
   const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
   if (!reduced) {
     if (lethal && self) {
@@ -174,7 +155,7 @@ export function impactEffect(play: Play, victim?: Player, self = false) {
     for (let i = 0; i < count; i++) {
       const spark = document.createElement("i");
       const angle = lethal ? i * 2 * Math.PI / count : play.angle + Math.PI + (Math.random() - .5) * 2.8;
-      spark.style.setProperty("--angle", angle + "rad");
+      spark.style.setProperty("--angle", direction(angle).angle + "rad");
       spark.style.setProperty("--range", (lethal ? 3 + Math.random() * 8 : 1 + Math.random() * 3) + "cqw");
       spark.style.animationDuration = (lethal ? 450 + Math.random() * 400 : 160 + Math.random() * 160) + "ms";
       burst.append(spark);
@@ -185,6 +166,7 @@ export function impactEffect(play: Play, victim?: Player, self = false) {
 
 export function avatar(player: Player, local = false) {
   const tag = layer("tag");
+  tag.classList.toggle("bot", !!player.bot);
   const health = document.createElement("div");
   health.className = "health";
   const timer = document.createElement("div");
@@ -196,7 +178,7 @@ export function avatar(player: Player, local = false) {
     guide.className = "aimGuide";
     tag.prepend(guide);
   }
-  const cursor = createTank(local, tag);
+  const cursor = createTank(local, tag, world);
   if (local) {
     tag.classList.add("self");
     tag.append(hotbar);
@@ -219,8 +201,9 @@ export function avatar(player: Player, local = false) {
       lastAim = now;
       cursor.aim(shownAngle);
       if (!guide) return;
-      guide.style.transform = `rotate(${shownAngle}rad)`;
-      guide.style.width = guideLength(origin, shownAngle, map) / arenaWidth * 100 + "cqw";
+      const screen = direction(shownAngle);
+      guide.style.transform = `rotate(${screen.angle}rad)`;
+      guide.style.width = guideLength(origin, shownAngle, map) * screen.scale / span * 100 + "cqw";
     },
     move: cursor.move,
     paint(now: number, live: boolean) {
@@ -233,7 +216,6 @@ export function avatar(player: Player, local = false) {
         cursor.team(p.team);
       }
       tag.classList.toggle("boosting", boosting(p, now));
-      tag.classList.toggle("dodging", dodging(p, now));
       tag.classList.toggle("shielded", !!p.shield);
       const remaining = (p.reloadUntil ?? 0) - now;
       timer.hidden = local || !live || remaining <= 0;
@@ -267,9 +249,9 @@ export function scoreboard(match: Match, me: Player, now: number) {
   write(get("winner"), winner);
   write(get("rematch"), "Next round in " + secs + "s");
   write(get("hint"), over ? "Round complete" : me.spectating ? "Spectating" :
-    me.dead ? "Eliminated · Watching" : dodging(me, now) ? "Jumping" : `${me.hp} / 3 HP`);
+    me.dead ? "Eliminated · Watching" : `${me.hp} / 3 HP`);
   write(get("rules"), me.spectating ? "Choose a team to replace a bot" :
-    me.dead ? "Back next round" : "WASD / ↑↓←→ move · Click / Space / X fire · R reload · Shift boost · Q / E jump");
+    me.dead ? "Back next round" : "WASD / ↑↓←→ move · Click / Space / X fire · R reload · Shift boost");
 }
 
 

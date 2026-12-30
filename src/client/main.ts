@@ -1,6 +1,7 @@
+import { unproject, worldKeys } from "./projection";
 import type { Effect } from "./sound";
-import { announceDeath, leaderboard, avatar, renderPacks, renderMissiles, renderMap, impactEffect, paintHotbar, get, log, scoreboard, write } from "./arena";
-import { type Decision, canFire, type Dodge, heading, type Point, capacity, teamSize, roomPattern, tick, type Match, type Player, keys, teams, type Update } from "../protocol";
+import { drawScene, announceDeath, leaderboard, avatar, renderPacks, renderMissiles, renderMap, impactEffect, paintHotbar, get, log, scoreboard, write } from "./arena";
+import { type Decision, canFire, heading, type Point, capacity, teamSize, roomPattern, tick, type Match, type Player, keys, teams, type Update } from "../protocol";
 
 // Audio is optional. Start networking even if the sound module fails to load.
 const soundButton = document.querySelector<HTMLButtonElement>("#sound")!;
@@ -224,7 +225,6 @@ function updateRoom(update: Update) {
         if (p.ready && p.ready !== before.ready) play("fire", self ? .75 : .17);
         const burstStarted = p.burstUntil && p.burstUntil !== before.burstUntil;
         if (burstStarted) play("boost", self ? 1 : .21);
-        if (p.dodgeUntil && p.dodgeUntil !== before.dodgeUntil) play("dodge", self ? 1 : .24);
         if (self && !p.refillAt && ((before.refillAt ?? 0) > update.now || burstStarted)) {
           flash("Boost refilled!");
           play("refill", .85, .05);
@@ -249,9 +249,10 @@ function updateRoom(update: Update) {
         const me = local?.player;
         const self = !!target && target === me?.id;
         impactEffect(event, victim, self);
+        if (event.reflected) play("deflect", .25);
         if (!victim || !me) continue;
         const involved = self || actor === me.id;
-        if (blocked) play("dodge", involved ? .9 : .25);
+        if (blocked) play("deflect", involved ? .9 : .25);
         else play(hp === 0 ? "down" : "hit", involved ? 1 : .35);
         if (hp !== 0) continue;
         announceDeath(event, victim, me, !!players.get(actor)?.player.bot);
@@ -286,9 +287,9 @@ function connect() {
   };
 }
 
-function sendKeys(boost = false, dodge?: Dodge) {
+function sendKeys(boost = false) {
   if (socket?.readyState === WebSocket.OPEN && local && !local.player.spectating && !local.player.dead && match.phase === "live") {
-    socket.send((dodge ?? (boost ? "!" : "")) + held.toString(16));
+    socket.send((boost ? "!" : "") + worldKeys(held).toString(16));
   }
 }
 
@@ -305,13 +306,14 @@ function aim() {
 }
 function point(event: PointerEvent) {
   const rect = get("field").getBoundingClientRect();
-  pointer = { x: (event.clientX - rect.left) / rect.width, y: (event.clientY - rect.top) / rect.height };
+  pointer = unproject({ x: (event.clientX - rect.left) / rect.width, y: (event.clientY - rect.top) / rect.height });
 }
 window.addEventListener("pointermove", point);
 function drawAim(now: number) {
   if (local && !local.player.dead && !local.player.spectating && match.phase === "live") {
     local.aim(pointer, match.map, now);
   }
+  drawScene();
   requestAnimationFrame(drawAim);
 }
 requestAnimationFrame(drawAim);
@@ -332,10 +334,6 @@ function steer(event: KeyboardEvent) {
   if (down && (event.ctrlKey || event.metaKey || event.altKey)) return;
   if (event.code === "KeyR") {
     if (down && !event.repeat && socket?.readyState === WebSocket.OPEN) socket.send("reload");
-    return;
-  }
-  if (event.code === "KeyQ" || event.code === "KeyE") {
-    if (down && !event.repeat) sendKeys(false, event.code === "KeyQ" ? "q" : "e");
     return;
   }
   if (event.code === "Space" || event.code === "KeyX") {

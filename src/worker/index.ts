@@ -2,7 +2,7 @@ export { PromptInbox } from "./inbox";
 import { randomName } from "./names";
 import { DurableObject } from "cloudflare:workers";
 import { generateMap, statsFor, PowerUps, advance, collect, simulate, fire, reload, advanceBot, finish, smallerTeam, start } from "./game";
-import { arenaWidth, spawnInset, spawnRows, maps, canFire, magazineSize, maxHp, type Missile, boosting, type Dodge, teamSize, roundTime, type Team, pickups, type Play, type Point, capacity, roomPattern, tick, type Player, type Update } from "../protocol";
+import { arenaWidth, spawnInset, spawnRows, maps, canFire, magazineSize, maxHp, type Missile, boosting, teamSize, roundTime, type Team, pickups, type Play, type Point, capacity, roomPattern, tick, type Player, type Update } from "../protocol";
 
 export default {
   fetch(request, _env, ctx) {
@@ -25,7 +25,7 @@ export default {
 
 export class Room extends DurableObject {
   private players = new Map<WebSocket, Player>();
-  private inputs = new Map<Player, { held: number; until: number; pending: boolean; boost: boolean; dodge?: Dodge }>();
+  private inputs = new Map<Player, { held: number; until: number; pending: boolean; boost: boolean }>();
   private missiles: Missile[] = [];
   private shots = new Map<Player, number>();
   private nextMissile = 1;
@@ -243,18 +243,16 @@ export class Room extends DurableObject {
       }
       return;
     }
-    if (!/^[!qe]?[0-9a-f]$/.test(message)) return;
+    if (!/^!?[0-9a-f]$/.test(message)) return;
     const held = parseInt(message.slice(-1), 16);
     const input = this.inputs.get(player);
-    const dodge = message.length === 2 && (message[0] === "q" || message[0] === "e") ? message[0] : undefined;
-    if (!held && !dodge) {
+    if (!held) {
       // Even a tap shorter than one simulation tick should move the tank.
       if (input?.pending) input.until = 0;
       else this.inputs.delete(player);
       return;
     }
-    this.inputs.set(player, { held, until: held ? now + 1000 : 0, pending: !!dodge || message.startsWith("!") || (input?.pending ?? true),
-      dodge: dodge ?? input?.dodge,
+    this.inputs.set(player, { held, until: now + 1000, pending: message.startsWith("!") || (input?.pending ?? true),
       boost: message.startsWith("!") || !!input?.boost });
     this.wake();
   }
@@ -278,11 +276,10 @@ export class Room extends DurableObject {
         const input = this.inputs.get(p);
         if (input && now >= input.until) this.inputs.delete(p);
         if (input && (input.pending || now < input.until)) {
-          moved = advance(p, input.held, now, input.boost, input.dodge, this.match.map);
+          moved = advance(p, input.held, now, input.boost, this.match.map);
           input.pending = input.boost = false;
-          delete input.dodge;
         } else if (boosting(p, now)) {
-          moved = advance(p, 0, now, false, undefined, this.match.map);
+          moved = advance(p, 0, now, false, this.match.map);
         }
       }
       const aim = this.shots.get(p);

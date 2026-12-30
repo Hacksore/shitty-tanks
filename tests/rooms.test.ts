@@ -103,12 +103,15 @@ test("5v5 team swaps, bot replacement, elimination, rematch, spectators and room
     await swapped;
   }
 
-  // Dodge diagonally out of cover into the five firing lanes on both sides.
-  for (const { socket, update } of [first, second, ...others]) {
-    assert.equal(update.type, "welcome");
-    const player = update.players.find(p => p.id === update.id)!;
-    socket.send(player.team ? "q3" : "q9");
-    socket.send("0");
+  // Move both teams up 11 ticks into the openings between base walls.
+  for (let i = 0; i < 11; i++) {
+    await Promise.all([first, second, ...others].map(async ({ socket, update }) => {
+      assert.equal(update.type, "welcome");
+      const step = waitFor(socket, u => u.type === "move" && u.players.some(p => p.id === update.id));
+      socket.send("1");
+      socket.send("0");
+      await step;
+    }));
   }
   // All five Volt players fire down their lanes.
   const volt = [first, ...others].filter(({ update }) => {
@@ -144,10 +147,11 @@ test("5v5 team swaps, bot replacement, elimination, rematch, spectators and room
     u.players.every(p => !p.dead && p.hp === 3 && p.ammo === 3));
   await restarted;
 
-  const jump = waitFor(first.socket, u => u.type === "move" &&
-    u.players.some(p => p.id === initial.id && (p.dodgeReady ?? 0) > u.now && (p.dodgeUntil ?? 0) > u.now));
-  first.socket.send("q0");
-  await jump;
+  const boost = waitFor(first.socket, u => u.type === "move" &&
+    u.players.some(p => p.id === initial.id && (p.burstUntil ?? 0) > u.now));
+  first.socket.send("!1");
+  await boost;
+  first.socket.send("0");
 
   const other = await join("other&role=spectate");
   assert.equal(other.update.type, "welcome");

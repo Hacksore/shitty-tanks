@@ -1,4 +1,6 @@
-import { arenaWidth, boosting, tick, type Player, type Point } from "../protocol.ts";
+import { tankModel, type createScene } from "./scene.ts";
+import { project, span } from "./projection.ts";
+import { arenaWidth, arenaHeight, boosting, tick, type Player, type Point } from "../protocol.ts";
 
 type Pose = Point & { angle: number };
 type Sample = Pose & { at: number };
@@ -53,91 +55,72 @@ export function motion() {
   };
 }
 
-export function createTank(local: boolean, tag: HTMLElement) {
-  const template = document.querySelector("template")!;
-  const cursor = template.content.querySelector("svg")!.cloneNode(true) as SVGSVGElement;
+export function createTank(local: boolean, tag: HTMLElement, world: ReturnType<typeof createScene>) {
+  const model = tankModel(local);
+  world.scene.add(model.root);
   const field = document.getElementById("field")!;
-  const hull = cursor.querySelector<SVGGElement>(".hull")!;
-  const turret = cursor.querySelector<SVGGElement>(".turret")!;
-  const size = () => field.clientWidth / arenaWidth;
-  cursor.classList.toggle("local", local);
-  field.append(cursor);
-
   const path = motion();
   const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
-  const trail = new Set<SVGSVGElement>();
-  let trailUntil = 0;
-  let lastEcho: Point | undefined;
-  function clearTrail() {
-    trailUntil = 0;
-    lastEcho = undefined;
-    for (const echo of trail) echo.remove();
-    trail.clear();
-  }
-
-  // Sample the displayed path so afterimages follow interpolated turns and wall slides.
-  function leaveEcho(x: number, y: number) {
-    if (lastEcho && Math.hypot(x - lastEcho.x, y - lastEcho.y) < 10 * size()) return;
-    lastEcho = { x, y };
-    const echo = cursor.cloneNode(true) as SVGSVGElement;
-    echo.classList.remove("local");
-    echo.classList.add("boost-echo");
-    trail.add(echo);
-    field.append(echo);
-    echo.animate([{ opacity: .48 }, { opacity: 0 }], { duration: 190, fill: "forwards" }).onfinish = () => {
-      echo.remove();
-      trail.delete(echo);
-    };
-  }
   const center = { x: 0, y: 0 };
-  let frame = 0;
+  let frame = 0, trailUntil = 0;
+  let lastEcho: Point | undefined;
+  const echoes = new Set<HTMLElement>();
+
   function draw(now: number) {
     const { x, y, angle } = path.sample(now);
-    center.x = x / field.clientWidth;
-    center.y = y / field.clientHeight;
-    tag.style.transform = `translate3d(${x}px,${y}px,0)`;
-    tag.style.setProperty("--x", x + "px");
-    tag.classList.toggle("below", y < 40 + size() * 24);
-    cursor.style.transform = `translate3d(${x - 12}px,${y - 12}px,0) scale(${size()})`;
-    hull.style.transform = `rotate(${angle}rad)`;
-    if (now < trailUntil && !reducedMotion.matches) leaveEcho(x, y);
+    center.x = x;
+    center.y = y;
+    const screen = project(center);
+    const left = screen.x * field.clientWidth, top = screen.y * field.clientHeight;
+    tag.style.transform = `translate3d(${left}px,${top}px,0)`;
+    tag.style.setProperty("--x", left + "px");
+    tag.classList.toggle("below", top < 40 + field.clientWidth / span * 24);
+    model.root.position.set((x - .5) * arenaWidth, 0, (y - .5) * arenaHeight);
+    model.hull.rotation.y = -angle;
+    if (now < trailUntil && !reducedMotion.matches &&
+        (!lastEcho || Math.hypot(left - lastEcho.x, top - lastEcho.y) > field.clientWidth / span * 9)) {
+      lastEcho = { x: left, y: top };
+      const echo = document.createElement("div");
+      echo.className = "boost-echo";
+      echo.style.transform = tag.style.transform;
+      field.append(echo);
+      echoes.add(echo);
+      echo.animate([{ opacity: .6 }, { opacity: 0 }], 190).onfinish = () => {
+        echo.remove();
+        echoes.delete(echo);
+      };
+    }
     frame = path.pending() ? requestAnimationFrame(draw) : 0;
   }
 
+  function clear() {
+    cancelAnimationFrame(frame);
+    frame = 0;
+    path.clear();
+    lastEcho = undefined;
+    for (const echo of echoes) echo.remove();
+    echoes.clear();
+  }
   return {
     center,
     move(p: Player, snap = false, serverTime = 0) {
       tag.hidden = !!p.spectating || !!p.dead;
-      cursor.style.display = tag.hidden ? "none" : "";
-      if (tag.hidden || snap) {
-        cancelAnimationFrame(frame);
-        frame = 0;
-        path.clear();
-        clearTrail();
-      }
+      model.root.visible = !tag.hidden;
+      if (tag.hidden || snap) clear();
       if (tag.hidden) return;
       const angle = p.heading ?? 0;
-      if (!local || snap) turret.style.transform = `rotate(${p.aim ?? angle}rad)`;
+      if (!local || snap) model.turret.rotation.y = -(p.aim ?? angle);
       const now = performance.now();
-      if (serverTime && boosting(p, serverTime)) {
-        if (now >= trailUntil) lastEcho = undefined;
-        trailUntil = now + p.burstUntil! - serverTime;
-      } else {
-        trailUntil = 0;
-      }
-      path.push({ x: p.x * field.clientWidth, y: p.y * field.clientHeight, angle }, now, serverTime, !!p.bot, snap);
+      trailUntil = serverTime && boosting(p, serverTime) ? now + p.burstUntil! - serverTime : 0;
+      path.push({ x: p.x, y: p.y, angle }, now, serverTime, !!p.bot, snap);
       if (!frame) draw(now);
     },
-    aim(angle: number) {
-      turret.style.transform = `rotate(${angle}rad)`;
-    },
-    team(index: number) {
-      cursor.dataset.team = String(index);
-    },
+    aim(angle: number) { model.turret.rotation.y = -angle; },
+    team: model.team,
     remove() {
-      cancelAnimationFrame(frame);
-      clearTrail();
-      cursor.remove();
+      clear();
+      world.scene.remove(model.root);
+      model.color.dispose();
     },
   };
 }

@@ -1,4 +1,4 @@
-import { geometry, spawnInset, spawnRows, durability, type Battlefield, type Block, ammoAt, canFire, magazineSize, reloadTime, maps, obstruction, maxHp, tankRadius, type Missile, type Pack, dodging, dodgeCooldown, dodgeTime, type Dodge, boosting, burstTime, rechargeTime, pickups, pickupTime, arenaWidth, arenaHeight, heading, keys, speed, tick, cooldown, roundTime, type Point, type Match, type Player, type Play, type Team } from "../protocol.ts";
+import { geometry, spawnInset, spawnRows, durability, type Battlefield, type Block, ammoAt, canFire, magazineSize, reloadTime, maps, obstruction, maxHp, tankRadius, type Missile, type Pack, boosting, burstTime, rechargeTime, pickups, pickupTime, arenaWidth, arenaHeight, heading, keys, speed, tick, cooldown, roundTime, type Point, type Match, type Player, type Play, type Team } from "../protocol.ts";
 
 const empty: Battlefield = { index: 0, walls: [] };
 
@@ -12,7 +12,7 @@ export function generateMap(index: number, random = Math.random): Battlefield {
     walls.push(wall, { ...wall, x: arenaWidth - wall.x - wall.width });
   }
   const theme = maps[index];
-  const kinds = ["stone", "crate", "reinforced", "stone", "crate", "crate", "reinforced"] as const;
+  const kinds = ["reflector", "crate", "reinforced", "stone", "crate", "crate", "reinforced"] as const;
   for (const kind of kinds.slice(0, theme.pairs)) {
     for (let attempt = 0; attempt < 100; attempt++) {
       const size = kind === "stone" ? 76 : 64;
@@ -23,7 +23,7 @@ export function generateMap(index: number, random = Math.random): Battlefield {
       if (pickups.some(p => Math.abs(p.x * arenaWidth - x - width / 2) < width / 2 + 48 &&
           Math.abs(p.y * arenaHeight - y - height / 2) < height / 2 + 48)) continue;
       // On the opening theme every exit lane can be opened by shooting crates.
-      if (index === 0 && kind === "stone" &&
+      if (index === 0 && durability[kind] === null &&
           spawnRows.some(row => Math.abs(row * arenaHeight - 76 - y - height / 2) < height / 2 + 8)) continue;
       if (walls.some(w => x < w.x + w.width + 64 && x + width + 64 > w.x &&
           y < w.y + w.height + 64 && y + height + 64 > w.y)) continue;
@@ -35,22 +35,10 @@ export function generateMap(index: number, random = Math.random): Battlefield {
   return { index, walls };
 }
 
-export function advance(p: Player, held: number, now = Date.now(), boost = false, dodge?: Dodge, map: Battlefield = empty) {
+export function advance(p: Player, held: number, now = Date.now(), boost = false, map: Battlefield = empty) {
   if (p.dead || p.spectating) return false;
   const dx = Number(!!(held & keys.KeyD)) - Number(!!(held & keys.KeyA));
   const dy = Number(!!(held & keys.KeyS)) - Number(!!(held & keys.KeyW));
-  if (dodge && !boosting(p, now) && (p.dodgeReady ?? 0) <= now) {
-    const facing = dx || dy ? Math.atan2(dy, dx) : p.heading ?? (p.team ? Math.PI : 0);
-    const { x, y } = travel(p, Math.cos(facing) * 104, Math.sin(facing) * 104, map);
-    if (Math.hypot((x - p.x) * arenaWidth, (y - p.y) * arenaHeight) >= 1) {
-      p.x = x;
-      p.y = y;
-      p.heading = facing;
-      p.dodgeUntil = now + dodgeTime;
-      p.dodgeReady = now + dodgeCooldown;
-      return true;
-    }
-  }
   return move(p, dx, dy, now, boost, map);
 }
 
@@ -85,7 +73,7 @@ function move(p: Player, dx: number, dy: number, now: number, boost: boolean, ma
     dy = Math.sin(p.heading);
   }
   if (!dx && !dy) return false;
-  const activate = boost && !dodging(p, now) && (p.refillAt ?? 0) <= now && !boosting(p, now);
+  const activate = boost && (p.refillAt ?? 0) <= now && !boosting(p, now);
   const multiplier = activate || boosting(p, now) ? 2.75 : 1;
   // Preserve the old average bot speed without randomly dropping movement ticks.
   const pace = p.bot ? speed * .73 : speed;
@@ -175,8 +163,6 @@ export function start(players: Player[], now: number, map: Battlefield = empty):
     alive[p.team]++;
     delete p.refillAt;
     delete p.burstUntil;
-    delete p.dodgeUntil;
-    delete p.dodgeReady;
     delete p.dead;
     delete p.ready;
     delete p.shield;
@@ -238,8 +224,6 @@ export function finish(match: Match, players: Player[], now: number) {
   for (const p of players) {
     delete p.refillAt;
     delete p.burstUntil;
-    delete p.dodgeUntil;
-    delete p.dodgeReady;
   }
 }
 
@@ -272,20 +256,24 @@ function contact(m: Missile, dx: number, dy: number, p: Player, from: Point) {
   return b < 0 && disc >= 0 ? c / (-b + Math.sqrt(disc)) : Infinity;
 }
 
-export function simulate(match: Match, players: Player[], previous: Map<Player, Point>, missiles: Missile[], now: number) {
-  const plays: Play[] = [];
-  if (match.phase !== "live" || now >= match.ends) return plays;
-  const pushes = new Map<Player, Point>();
-  let kept = 0;
-  for (const m of missiles) {
-    const dx = Math.cos(m.angle) * 600 * tick / 1000 / arenaWidth;
-    const dy = Math.sin(m.angle) * 600 * tick / 1000 / arenaHeight;
-    const cover = obstruction(m, dx, dy, geometry(match.map).missileWalls);
+// Sweep the remaining fraction of the tick after each bank shot. Limit the
+// lifetime of missiles trapped between parallel reflectors.
+function traceMissile(m: Missile, map: Battlefield, players: Player[], previous: Map<Player, Point>, plays: Play[]) {
+  let remaining = 1;
+  while (remaining > 0) {
+    const distance = 600 * tick / 1000 * remaining;
+    const dx = Math.cos(m.angle) * distance / arenaWidth;
+    const dy = Math.sin(m.angle) * distance / arenaHeight;
+    const cover = obstruction(m, dx, dy, geometry(map).missileWalls);
     let at = cover?.at ?? Infinity;
     let target: Player | undefined;
     for (const p of players) {
-      if (p.team === m.team || p.dead || p.spectating || dodging(p, now)) continue;
-      const t = contact(m, dx, dy, p, previous.get(p) ?? p);
+      if (p.team === m.team || p.dead || p.spectating) continue;
+      const start = previous.get(p);
+      const from = start && remaining < 1 ? {
+        x: p.x + (start.x - p.x) * remaining, y: p.y + (start.y - p.y) * remaining,
+      } : start ?? p;
+      const t = contact(m, dx, dy, p, from);
       if (t <= 1 && t < at) {
         at = t;
         target = p;
@@ -293,10 +281,28 @@ export function simulate(match: Match, players: Player[], previous: Map<Player, 
     }
     m.x += dx * Math.min(at, 1);
     m.y += dy * Math.min(at, 1);
-    if (at === Infinity) {
+    if (at === Infinity) return;
+    if (target || cover?.wall.block.kind !== "reflector" || (m.bounces ?? 0) >= 6) return { target, cover };
+    plays.push({ actor: m.actor, name: m.name, team: m.team, angle: m.angle,
+      reflected: true, hit: { x: m.x, y: m.y } });
+    m.bounces = (m.bounces ?? 0) + 1;
+    m.angle = cover.vertical ? Math.PI - m.angle : -m.angle;
+    remaining *= 1 - at;
+  }
+}
+
+export function simulate(match: Match, players: Player[], previous: Map<Player, Point>, missiles: Missile[], now: number) {
+  const plays: Play[] = [];
+  if (match.phase !== "live" || now >= match.ends) return plays;
+  const pushes = new Map<Player, Point>();
+  let kept = 0;
+  for (const m of missiles) {
+    const collision = traceMissile(m, match.map, players, previous, plays);
+    if (!collision) {
       if (m.x >= 0 && m.x <= 1 && m.y >= 0 && m.y <= 1) missiles[kept++] = m;
       continue;
     }
+    const { target, cover } = collision;
     if (!target && cover && cover.wall.block.hp !== null) cover.wall.block.hp--;
     const blocked = target?.shield;
     if (target && target.id !== m.actor) {
