@@ -386,6 +386,11 @@ function drawAim(now: number) {
   requestAnimationFrame(drawAim);
 }
 requestAnimationFrame(drawAim);
+window.addEventListener("contextmenu", event => {
+  if (!local || local.player.dead || local.player.spectating || match.phase !== "live") return;
+  if (event.target instanceof Element && event.target.closest("input, textarea, select, button, [popover], [contenteditable]")) return;
+  event.preventDefault();
+});
 get("field").addEventListener("pointerdown", event => {
   if (document.activeElement instanceof HTMLInputElement || document.activeElement instanceof HTMLTextAreaElement) document.activeElement.blur();
   if (event.button !== 0) return;
