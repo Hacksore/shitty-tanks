@@ -1,5 +1,6 @@
 import { createScene, pickupPlatforms } from "./scene";
-import { direction, project, span, tilt, rise, fireHeight } from "./projection";
+import { outline } from "./harbor";
+import { cameraView, direction, project, span, tilt, rise, fireHeight } from "./projection";
 import { geometry, obstruction, sees, visionRadius, blastRadius, maxHp, canCollect, ammoAt, magazineSize, reloadTime, arenaWidth, arenaHeight, maps, type Battlefield, type Point, heading, aimPath, gateLanes, roundTime, type Play, cooldown, type Missile, boosting, rechargeTime, teams, type Match, type Player, type Team } from "../protocol";
 import { createTank } from "./cursor";
 
@@ -19,7 +20,7 @@ export function log(text: string, team?: Team) {
 function layer(name: string) {
   const node = document.createElement("div");
   node.className = name;
-  get("field").append(node);
+  overlay.append(node);
   return node;
 }
 
@@ -27,10 +28,65 @@ let terrain: Battlefield | undefined;
 const world = createScene(get("field"));
 const plates = new Set<{ tag: HTMLElement; plate: HTMLElement; center: Point; local: boolean }>();
 
+const overlay = get("overlay");
+let view = cameraView();
+
+export function follow(me: Player | undefined, over: boolean) {
+  const focus = me && !me.dead && !me.spectating && !over
+    ? [...plates].find(p => p.local && !p.tag.hidden)?.center : undefined;
+  const next = cameraView(focus);
+  if (next.size !== view.size) {
+    overlay.style.width = overlay.style.height = 100 / next.size + "%";
+  }
+  if (next.x !== view.x || next.y !== view.y) {
+    overlay.style.transform = `translate(${-next.x * 100}%, ${-next.y * 100}%)`;
+  }
+  view = next;
+}
+
+const mini = get("minimap") as HTMLCanvasElement;
+const radar = mini.getContext("2d")!;
+const deck = new Path2D();
+for (const [x, y] of outline) {
+  const p = project({ x: x / arenaWidth, y: y / arenaHeight }, 0);
+  deck.lineTo(p.x * mini.width, p.y * mini.height);
+}
+deck.closePath();
+
+function paintMinimap(me?: Player) {
+  mini.hidden = !me || fog.hidden || view.size === 1;
+  if (!me || mini.hidden) return;
+  const { width, height } = mini;
+  radar.clearRect(0, 0, width, height);
+  radar.fillStyle = "#648ba2";
+  radar.fill(deck);
+  radar.drawImage(fog, 0, 0, width, height);
+  radar.lineWidth = 2;
+  radar.strokeStyle = "#648ba2";
+  radar.stroke(deck);
+  radar.strokeStyle = "#ffffffad";
+  radar.strokeRect(view.x * width, view.y * height, view.size * width, view.size * height);
+
+  // Use the same server-filtered markers as the main view. Never retain a
+  // last-known position when an enemy disappears behind cover.
+  const markers = [...plates].filter(p => !p.tag.hidden).sort((a,b) => Number(a.local) - Number(b.local));
+  for (const { tag, center, local } of markers) {
+    const p = project(center);
+    radar.beginPath();
+    radar.arc(p.x * width, p.y * height, local ? 12 : 8, 0, Math.PI * 2);
+    radar.fillStyle = local ? "#fff" : tag.dataset.team === String(me.team) ? "#4ccaff" : "#ff5c61";
+    radar.fill();
+    radar.lineWidth = 3;
+    radar.strokeStyle = "#07111e";
+    radar.stroke();
+  }
+}
+
 function layoutNameplates() {
-  const field = get("field");
+  const field = overlay;
   const width = field.clientWidth, height = field.clientHeight;
   const gap = width * .0225;
+  const topEdge = view.y * height, bottomEdge = (view.y + view.size) * height;
   // Measure together, then place the local label first and resolve nearby pairs.
   const tanks = [...plates].filter(p => !p.tag.hidden).map(({ tag, plate, center, local }) => {
     const point = project(center);
@@ -43,7 +99,7 @@ function layoutNameplates() {
     const right = t.left + t.w;
     const above = t.y - gap - t.h, below = t.y + gap;
     function penalty(top: number) {
-      let score = top < 0 || top + t.h > height ? 10000 : 0;
+      let score = top < topEdge || top + t.h > bottomEdge ? 10000 : 0;
       for (const r of occupied) {
         const dx = Math.min(right, r.right) - Math.max(t.left, r.left);
         const dy = Math.min(top + t.h, r.bottom) - Math.max(top, r.top);
@@ -65,7 +121,7 @@ const fog = document.createElement("canvas");
 fog.width = fog.height = span / 6;
 fog.id = "fog";
 fog.setAttribute("aria-hidden", "true");
-get("field").append(fog);
+overlay.append(fog);
 const mask = fog.getContext("2d")!;
 // Blur the combined team light in world units before cutting it out of the
 // deck. This keeps the shoreline crisp and avoids seams between teammates.
@@ -178,7 +234,8 @@ export function drawScene(me: Player | undefined, returns: number[], now: number
     group.scale.y = Math.max(.2, (distance - 39) / 25);
   }
   layoutNameplates();
-  world.draw();
+  paintMinimap(me);
+  world.draw(view);
 }
 
 function place(node: HTMLElement, point: Point) {

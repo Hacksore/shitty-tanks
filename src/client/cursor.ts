@@ -59,7 +59,7 @@ export function createTank(local: boolean, tag: HTMLElement, world: ReturnType<t
   const model = tankModel(local);
   world.scene.add(model.root);
   world.tanks.add(model.root);
-  const field = document.getElementById("field")!;
+  const field = document.getElementById("overlay")!;
   const path = motion();
   const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
   const center = { x: 0, y: 0 };
@@ -73,8 +73,8 @@ export function createTank(local: boolean, tag: HTMLElement, world: ReturnType<t
     center.y = y;
     const screen = project(center);
     const left = screen.x * field.clientWidth, top = screen.y * field.clientHeight;
-    tag.style.transform = `translate3d(${left}px,${top}px,0)`;
-    tag.style.setProperty("--x", left + "px");
+    tag.style.transform = `translate3d(${screen.x * 100}cqw,${screen.y * 100}cqh,0)`;
+    tag.style.setProperty("--x", screen.x * 100 + "cqw");
     model.root.position.set((x - .5) * arenaWidth, 0, (y - .5) * arenaHeight);
     model.hull.rotation.y = -angle;
     if (now < trailUntil && !reducedMotion.matches &&

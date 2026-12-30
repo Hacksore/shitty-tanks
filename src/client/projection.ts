@@ -37,3 +37,12 @@ export function worldKeys(held: number) {
   return (x > 0 ? keys.KeyD : x < 0 ? keys.KeyA : 0) |
     (z > 0 ? keys.KeyS : z < 0 ? keys.KeyW : 0);
 }
+
+// Normalized crop shared by Three.js, world-space HUD elements and the minimap.
+export function cameraView(focus?: Point) {
+  if (!focus) return { x: 0, y: 0, size: 1 };
+  const size = 1 / 2.45;
+  const center = project(focus);
+  const offset = (v: number) => Math.max(0, Math.min(1 - size, v - size / 2));
+  return { x: offset(center.x), y: offset(center.y), size };
+}

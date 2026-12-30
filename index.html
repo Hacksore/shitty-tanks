@@ -11,8 +11,12 @@
   body { margin: 0; height: 100%; pointer-events: none; background: radial-gradient(ellipse, #182231, #090d14 80%); }
   #field { position: fixed; left: 50%; top: calc(50% - 20px); transform: translate(-50%,-50%);
     width: min(98vw, calc((100vh - 206px) * 1.73205)); aspect-ratio: 1.73205; pointer-events: auto;
-    cursor: crosshair; container-type: inline-size; --gap: 2.25cqw; }
-  #field > * { position: absolute; pointer-events: none; }
+    cursor: crosshair; overflow: hidden; }
+  #overlay { inset: 0 auto auto 0; width: 100%; height: 100%; container-type: size; --gap: 2.25cqw; }
+  #minimap { position: fixed; left: 12px; bottom: 10px; width: clamp(115px, 17vw, 240px);
+    background: #07111ef0; border: 1px solid #587187; border-radius: 8px; z-index: 6; }
+  body:has(#minimap:not([hidden])) #feed { bottom: clamp(93px, 12vw, 165px); }
+  #field > *, #overlay > * { position: absolute; pointer-events: none; }
   #fog { opacity: .59; filter: blur(.22cqw); }
   #fog.soft { filter: blur(1.35cqw); }
   #field canvas { inset: 0; width: 100%; height: 100%; }
@@ -264,6 +268,7 @@
   }
   @media(max-width: 760px) {
     #field { top: calc(50% - 16px); }
+    #minimap { left: 6px; bottom: 164px; width: 105px; }
     #playerHud, #hotbar { gap: 8px; font-size: 11px; }
     #hotbar > .skill { padding-left: 8px; }
     #rules { font-size: clamp(9px, 2.7vw, 12px); white-space: normal; width: 94vw; }
@@ -324,7 +329,9 @@
 </head>
 <body>
 <main class="game" id="field" aria-label="Tank battlefield">
+  <div id="overlay"></div>
 </main>
+<canvas id="minimap" class="game" width="480" height="278" hidden aria-label="Team vision. You are white, allies blue and visible enemies red."></canvas>
 <form popover id="rename">
   <label>Username<input id="username" maxlength="20" required autocomplete="off" autofocus></label>
   <button type="submit">Save</button><button type="button" popovertarget="rename" popovertargetaction="hide">Cancel</button>

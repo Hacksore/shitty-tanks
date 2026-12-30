@@ -42,6 +42,10 @@ Bots use A* to navigate around cover and recalculate routes as targets move
 or destructible walls break. They can pursue opponents through the
 fog, but only aim and fire at enemies their team can see.
 
+The camera follows your tank at 2.45× zoom. The minimap shows your view
+as a rectangle, your tank in white, teammates in blue and visible enemies
+in red. After elimination the camera returns to the overview.
+
 **Fog of war** gives each living tank 520 units of sight, shared across its
 team. Cover blocks vision until destroyed or opened. Unseen terrain stays dim,
 while enemy tanks, incoming missiles and pickups disappear outside vision.

@@ -1,7 +1,7 @@
 import { harbor } from "./harbor.ts";
 import * as T from "three";
 import { arenaWidth as width, arenaHeight as depth, durability, pickups, type Pack, type PickupKind, type Point, type Battlefield, type Block } from "../protocol.ts";
-import { span, tilt } from "./projection.ts";
+import { span, tilt, type cameraView } from "./projection.ts";
 
 const team = ["#59baff", "#ffe16b"];
 const palettes = [
@@ -295,7 +295,8 @@ export function createScene(field: HTMLElement) {
   return {
     scene,
     tanks: new Set<T.Group>(),
-    draw() {
+    draw(view: ReturnType<typeof cameraView>) {
+      camera.setViewOffset(1, 1, view.x, view.y, view.size, view.size);
       const now = performance.now();
       ground.animate(now, openLanes);
       for (const wall of walls) wall.animate(now);

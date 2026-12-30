@@ -4,7 +4,7 @@ import { arenaWidth as w, arenaHeight as h, cornerWidth, cornerDepth, bayWidth, 
 const left = (w - bayWidth) / 2;
 const top = [[0,cornerDepth],[cornerWidth,cornerDepth],[cornerWidth,0],[left,0],[left,bayDepth],
   [w-left,bayDepth],[w-left,0],[w-cornerWidth,0],[w-cornerWidth,cornerDepth],[w,cornerDepth]];
-const outline = [...top, ...top.slice().reverse().map(([x,y]) => [x,h-y])];
+export const outline = [...top, ...top.slice().reverse().map(([x,y]) => [x,h-y])];
 const colors = [
   ["#293b49", "#94bbca", "#143d4c", "#55cbca"],
   ["#254962", "#b0e2f0", "#103555", "#91e5ff"],

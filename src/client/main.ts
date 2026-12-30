@@ -1,6 +1,6 @@
 import { unproject, worldKeys } from "./projection";
 import type { Effect } from "./sound";
-import { drawScene, announceDeath, leaderboard, avatar, renderPacks, renderMissiles, renderMap, impactEffect, paintHotbar, get, log, scoreboard, write } from "./arena";
+import { drawScene, follow, announceDeath, leaderboard, avatar, renderPacks, renderMissiles, renderMap, impactEffect, paintHotbar, get, log, scoreboard, write } from "./arena";
 import { maps, gateLanes, botModes, type Decision, canFire, heading, type Point, capacity, teamSize, roomPattern, tick, type Match, type Player, keys, teams, type Update } from "../protocol";
 
 // Audio is optional. Start networking even if the sound module fails to load.
@@ -370,11 +370,12 @@ function sendKeys(boost = false) {
   }
 }
 
-let pointer: Point | undefined;
+let mouse: Point | undefined;
 let mouseFire = false, spaceFire = false, xFire = false;
 function aim() {
   const p = local?.player;
   if (!p || p.dead || p.spectating || match.phase !== "live") return;
+  const pointer = aimPoint();
   const angle = pointer ? heading(p, pointer) : p.heading ?? (p.team ? Math.PI : 0);
 
   if ((mouseFire || spaceFire || xFire) && socket?.readyState === WebSocket.OPEN && canFire(p, time())) {
@@ -382,11 +383,17 @@ function aim() {
   }
 }
 function point(event: PointerEvent) {
-  const rect = get("field").getBoundingClientRect();
-  pointer = unproject({ x: (event.clientX - rect.left) / rect.width, y: (event.clientY - rect.top) / rect.height });
+  mouse = { x: event.clientX, y: event.clientY };
+}
+function aimPoint() {
+  if (!mouse) return;
+  const rect = get("overlay").getBoundingClientRect();
+  return unproject({ x: (mouse.x - rect.left) / rect.width, y: (mouse.y - rect.top) / rect.height });
 }
 window.addEventListener("pointermove", point);
 function drawAim(now: number) {
+  follow(local?.player, match?.phase === "over");
+  const pointer = aimPoint();
   if (local && !local.player.dead && !local.player.spectating && match.phase === "live") {
     local.aim(pointer, match.map, now);
   }

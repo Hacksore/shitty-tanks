@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { direction, project, unproject, worldKeys, tilt, span } from "../src/client/projection.ts";
+import { cameraView, direction, project, unproject, worldKeys, tilt, span } from "../src/client/projection.ts";
 import { arenaWidth, arenaHeight, keys } from "../src/protocol.ts";
 
 test("pointer aiming inverts the camera across the arena", () => {
@@ -26,4 +26,20 @@ test("camera-relative movement preserves diagonals and cancels opposite keys", (
     [w|d, d, d|s, s, s|a, a, a|w, w]);
   assert.equal(worldKeys(a|d), 0);
   assert.equal(worldKeys(a|d|w), worldKeys(w));
+});
+
+test("the camera follows the tank, stays inside the overview and resets without a focus", () => {
+  assert.deepEqual(cameraView(), { x: 0, y: 0, size: 1 });
+  for (const x of [.08, .4, .6, .92]) for (const y of [.2, .5, .8]) {
+    const focus = { x, y };
+    const crop = cameraView(focus);
+    const point = project(focus);
+    assert.ok(crop.size < .5);
+    for (const axis of ["x", "y"] as const) {
+      assert.ok(crop[axis] >= 0 && crop[axis] + crop.size <= 1);
+      const screen = (point[axis] - crop[axis]) / crop.size;
+      assert.ok(screen >= 0 && screen <= 1);
+      if (crop[axis] > 0 && crop[axis] + crop.size < 1) assert.ok(Math.abs(screen - .5) < 1e-10);
+    }
+  }
 });
