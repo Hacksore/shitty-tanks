@@ -58,6 +58,7 @@ export function motion() {
 export function createTank(local: boolean, tag: HTMLElement, world: ReturnType<typeof createScene>) {
   const model = tankModel(local);
   world.scene.add(model.root);
+  world.tanks.add(model.root);
   const field = document.getElementById("field")!;
   const path = motion();
   const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
@@ -120,6 +121,7 @@ export function createTank(local: boolean, tag: HTMLElement, world: ReturnType<t
     remove() {
       clear();
       world.scene.remove(model.root);
+      world.tanks.delete(model.root);
       model.color.dispose();
     },
   };

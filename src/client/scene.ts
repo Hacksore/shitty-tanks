@@ -1,5 +1,5 @@
 import * as T from "three";
-import { arenaWidth as width, arenaHeight as depth, durability, type Battlefield, type Block } from "../protocol.ts";
+import { arenaWidth as width, arenaHeight as depth, durability, type PickupKind, type Point, type Battlefield, type Block } from "../protocol.ts";
 import { span, tilt } from "./projection.ts";
 
 const team = ["#59baff", "#ffe16b"];
@@ -143,6 +143,81 @@ function obstacle(block: Block, trim: string) {
   };
 }
 
+// Cut the symbols into solid relief, facing the camera along the floor plane.
+function emblem(points: number[][]) {
+  const shape = new T.Shape(points.map(([x, y]) => new T.Vector2(x, y)));
+  return new T.ExtrudeGeometry(shape, { depth: 1.5, bevelThickness: .4, bevelSize: .5, bevelSegments: 1 })
+    .rotateX(-Math.PI / 2);
+}
+
+const symbols = {
+  medkit: emblem([[-5,15],[5,15],[5,5],[14,5],[14,-5],[5,-5],[5,-15],[-5,-15],[-5,-5],[-14,-5],[-14,5],[-5,5]]),
+  shield: emblem([[0,16],[13,11],[11,-4],[7,-11],[0,-17],[-7,-11],[-11,-4],[-13,11]]),
+  boost: emblem([[-2,17],[12,17],[3,4],[13,4],[-9,-18],[-4,-3],[-13,-3]]),
+};
+const padColors = {
+  medkit: ["#ff6385", "#a42145"],
+  shield: ["#71edff", "#0879ad"],
+  boost: ["#74ffba", "#137353"],
+};
+const skirt = new T.CylinderGeometry(.46, .5, 1, 12);
+const lightRing = new T.RingGeometry(23, 26, 12);
+const halo = new T.RingGeometry(27, 44, 24);
+const intensity = [];
+const vertices = halo.getAttribute("position");
+for (let i = 0; i < vertices.count; i++) {
+  const glow = Math.hypot(vertices.getX(i), vertices.getY(i)) < 30 ? .52 : 0;
+  intensity.push(glow, glow, glow);
+}
+halo.setAttribute("color", new T.Float32BufferAttribute(intensity, 3));
+const glows = new Map<string, T.MeshBasicMaterial>();
+const shieldFacet = emblem([[0,11],[8,8],[7,-3],[4,-8],[0,-11]]);
+
+export function pickupPad(scene: T.Scene, kind: PickupKind) {
+  const group = new T.Group();
+  scene.add(group);
+  group.rotation.y = -Math.PI / 4;
+  const [accent, enamel] = padColors[kind];
+  const light = paint(accent, false);
+  const metal = paint("#475b72");
+  if (!glows.has(accent)) glows.set(accent, new T.MeshBasicMaterial({
+    color: accent, transparent: true, vertexColors: true, blending: T.AdditiveBlending, depthWrite: false,
+  }));
+  const glow = new T.Mesh(halo, glows.get(accent));
+  glow.rotation.x = -Math.PI / 2;
+  glow.position.y = .6;
+  group.add(glow);
+  part(group, paint("#101926"), 0, 1.5, 0, 60, 3, 60, skirt);
+  const band = part(group, light, 0, 4, 0, 55, 2, 55, cylinder);
+  part(group, metal, 0, 5.5, 0, 56, 2, 56, skirt);
+  part(group, paint("#0d1625"), 0, 6.7, 0, 48, 1, 48, cylinder);
+  part(group, paint(enamel), 0, 7.4, 0, 42, 1, 42, cylinder);
+  const rim = new T.Mesh(lightRing, light);
+  rim.rotation.x = -Math.PI / 2;
+  rim.position.y = 6.7;
+  group.add(rim);
+  const symbol = new T.Mesh(symbols[kind], paint("#ffffff", false));
+  symbol.position.y = 8.2;
+  group.add(symbol);
+  if (kind === "shield") {
+    // A darker facet makes the shield distinct from the circular inset.
+    const facet = new T.Mesh(shieldFacet, paint("#48c8ff", false));
+    facet.position.y = 8.4;
+    group.add(facet);
+  }
+  return {
+    group, kind,
+    place(point: Point) {
+      group.position.set((point.x - .5) * width, 0, (point.y - .5) * depth);
+    },
+    available(ready: boolean) {
+      band.material = ready ? light : metal;
+      glow.visible = rim.visible = ready;
+      symbol.material = ready ? paint("#ffffff", false) : paint("#bed1df", false);
+    },
+  };
+}
+
 const ring = new T.RingGeometry(24, 26, 48);
 export function tankModel(local: boolean) {
   const root = new T.Group(), hull = new T.Group(), turret = new T.Group();
@@ -199,6 +274,7 @@ export function createScene(field: HTMLElement) {
   }).observe(field);
   return {
     scene,
+    tanks: new Set<T.Group>(),
     draw() { renderer.render(scene, camera); },
     map(map: Battlefield, reset: boolean) {
       if (reset) {

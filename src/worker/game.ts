@@ -1,4 +1,4 @@
-import { geometry, spawnInset, spawnRows, durability, type Battlefield, type Block, ammoAt, canFire, magazineSize, reloadTime, maps, obstruction, maxHp, tankRadius, type Missile, type Pack, boosting, burstTime, rechargeTime, pickups, pickupTime, arenaWidth, arenaHeight, heading, keys, speed, tick, cooldown, roundTime, type Point, type Match, type Player, type Play, type Team } from "../protocol.ts";
+import { canCollect, geometry, spawnInset, spawnRows, durability, type Battlefield, type Block, ammoAt, canFire, magazineSize, reloadTime, maps, obstruction, maxHp, tankRadius, type Missile, type Pack, boosting, burstTime, rechargeTime, pickups, pickupTime, arenaWidth, arenaHeight, heading, keys, speed, tick, cooldown, roundTime, type Point, type Match, type Player, type Play, type Team } from "../protocol.ts";
 
 const empty: Battlefield = { index: 0, walls: [] };
 
@@ -129,9 +129,7 @@ export class PowerUps {
   }
 
   collect(p: Player, from: Point, now: number) {
-    if (p.dead || p.spectating) return false;
-    const index = this.active.findIndex(pack =>
-      (pack.kind === "shield" ? !p.shield : p.hp < maxHp) && crosses(p, from, pack));
+    const index = this.active.findIndex(pack => canCollect(p, pack.kind, now) && crosses(p, from, pack));
     if (index < 0) return false;
     const [{ kind }] = this.active.splice(index, 1);
     if (kind === "shield") p.shield = true;
@@ -142,7 +140,7 @@ export class PowerUps {
 }
 
 export function collect(p: Player, from: Point, returns: number[], now: number) {
-  if ((p.refillAt ?? 0) <= now) return false;
+  if (!canCollect(p, "boost", now)) return false;
   for (const [i, pickup] of pickups.entries()) {
     if (returns[i] > now || !crosses(p, from, pickup)) continue;
     returns[i] = now + pickupTime;
@@ -171,7 +169,7 @@ export function start(players: Player[], now: number, map: Battlefield = empty):
     p.hp = maxHp;
     p.aim = p.heading;
   }
-  return { map, frags: {}, stats: {}, phase: "live", ends: now + roundTime, alive };
+  return { map, botsEnabled: true, botModes: ["active", "active"], frags: {}, stats: {}, phase: "live", ends: now + roundTime, alive };
 }
 
 export function advanceBot(bot: Player, roster: Player[], now: number, map: Battlefield = empty) {
@@ -330,7 +328,8 @@ export function simulate(match: Match, players: Player[], previous: Map<Player, 
     if (!tank.dead) Object.assign(tank, travel(tank, push.x, push.y, match.map));
   }
   missiles.length = kept;
-  if (match.alive.includes(0)) {
+  // An unoccupied side in a humans-only room is not a team wipe.
+  if (plays.some(play => play.teamWipe)) {
     missiles.length = 0;
     finish(match, players, now);
   }

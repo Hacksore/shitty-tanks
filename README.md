@@ -8,6 +8,27 @@ Open the printed URL in two tabs. Each tab gets a tank in the default
 case-insensitive and accept 1–32 letters (a–z), digits, hyphens or underscores.
 Anyone with the room name can join. Full rooms retry automatically.
 
+## Local game master
+
+Open the local development URL and click **Admin** next to Scoreboard. When
+running `pnpm share`, use `http://127.0.0.1:5174/?room=party` yourself and
+give players the tunnel URL with the same room name. Spectators can host too.
+
+- Switch **Fill empty seats** to **Bots off** for humans-only play. Changing this
+  setting resets the round on the current map. Empty seats stay open for new
+  players, and you can practice alone. **Bots on** restores automatic 5v5 fill.
+- Set Volt and Ember bots independently to **Move and fire**, **Move only**
+  or **Frozen**. Bot settings carry over between rounds while the room is occupied.
+- Choose a map and click **Reset round** to regenerate cover, respawn everyone
+  and clear the round stats without disconnecting anyone.
+- Click **End round** for results followed by the normal map rotation.
+
+Admin access is based on local access to the dev server. Anyone using a browser
+on the host machine can control the room. The dev server requires a direct loopback
+connection, matching local Origin and Host, and no forwarding headers. The Worker
+requires a server-generated credential that is absent in production. Admin commands
+are separate from the player WebSocket.
+
 ## Tank Battle
 
 Each connection gets a random name unique within the room. Your name appears
@@ -15,7 +36,7 @@ in the header and other players see it above your tank. Click your name
 to edit it. Names must be unique in the room and can contain up to 20 letters,
 numbers, spaces, hyphens or underscores. The browser remembers your choice.
 
-Every round is **5v5**. Open a room alone to play alongside four bots against
+By default, every round is **5v5**. Open a room alone to play alongside four bots against
 five bots. New arrivals replace bots, and bots take over disconnected players.
 The top scoreboard shows survivors. Click Scoreboard or press **B** to
 toggle the live frag rankings. The player who lands the killing shot earns
@@ -38,6 +59,10 @@ team with more survivors wins, with a draw on equal counts. Tanks respawn
 at full health after a six-second intermission. The results table shows each
 player’s frags, damage dealt, shots fired, hits and accuracy. Shield impacts
 count as hits but deal no damage.
+
+Power-ups sit on raised platforms. A lit rim means your tank can use that
+power-up. Hover over a platform or drive close to see its effect or why you
+can't collect it. A full tank leaves the pickup available for someone else.
 
 Two red health packs appear at random locations each round. Drive over one
 to recover 1 HP. Full-health tanks leave it for someone else. Each collected

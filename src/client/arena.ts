@@ -1,6 +1,6 @@
-import { createScene } from "./scene";
+import { createScene, pickupPad } from "./scene";
 import { direction, project, span } from "./projection";
-import { ammoAt, magazineSize, reloadTime, arenaWidth, arenaHeight, maps, type Battlefield, type Point, heading, guideLength, type Play, cooldown, type Missile, type Pack, boosting, pickups, rechargeTime, teams, type Match, type Player, type Team } from "../protocol";
+import { canCollect, type PickupKind, ammoAt, magazineSize, reloadTime, arenaWidth, arenaHeight, maps, type Battlefield, type Point, heading, guideLength, type Play, cooldown, type Missile, type Pack, boosting, pickups, rechargeTime, teams, type Match, type Player, type Team } from "../protocol";
 import { createTank } from "./cursor";
 
 export const get = (id: string) => document.getElementById(id)!;
@@ -24,7 +24,18 @@ function layer(name: string) {
 }
 
 const world = createScene(get("field"));
-export const drawScene = world.draw;
+export function drawScene() {
+  // Compress the platform under the treads using interpolated tank positions.
+  for (const { model: { group } } of pads) {
+    if (!group.visible) continue;
+    let distance = 64;
+    for (const tank of world.tanks) {
+      if (tank.visible) distance = Math.min(distance, group.position.distanceTo(tank.position));
+    }
+    group.scale.y = Math.max(.2, (distance - 39) / 25);
+  }
+  world.draw();
+}
 
 function place(node: HTMLElement, point: Point) {
   const screen = project(point);
@@ -70,23 +81,58 @@ export function announceDeath(event: Play, victim: Player, me: Player, shooterBo
   incomingTimer = window.setTimeout(() => notice.replaceChildren(), 1700);
 }
 
-const packs: HTMLElement[] = [];
+const padInfo = {
+  medkit: ["Health full", "Restore 1 HP"],
+  shield: ["Shield already active", "Block one missile"],
+  boost: ["Boost full", "Refill boost"],
+};
+const pads: { point: Point; model: ReturnType<typeof pickupPad>; bolt?: number }[] = [];
+function addPad(point: Point, kind: PickupKind, bolt?: number) {
+  const model = pickupPad(world.scene, kind);
+  model.place(point);
+  pads.push({ point, model, bolt });
+}
+pickups.forEach((point, i) => addPad(point, "boost", i));
+
 export function renderPacks(points: Pack[]) {
-  while (packs.length > points.length) packs.pop()!.remove();
-  points.forEach((p, i) => {
-    const pack = packs[i] ??= layer(p.kind);
-    pack.className = p.kind;
-    pack.setAttribute("aria-label", p.kind === "shield" ? "Shield · Blocks one missile" : "Health pack +1 HP");
-    place(pack, p);
-  });
+  // Health and shield pickups respawn at new positions. Reuse their shared geometry.
+  for (const { model } of pads.splice(pickups.length)) world.scene.remove(model.group);
+  for (const point of points) addPad(point, point.kind);
 }
 
-const bolts = pickups.map(({ x, y }) => {
-  const bolt = layer("bolt game");
-  place(bolt, { x, y });
-  bolt.setAttribute("aria-hidden", "true");
-  return bolt;
-});
+const nearby = get("pickupStatus");
+const hover = layer("pickupTip");
+function distance(a: Point, b: Point) {
+  return Math.hypot((a.x - b.x) * arenaWidth, (a.y - b.y) * arenaHeight);
+}
+
+function paintPads(me: Player, returns: number[], now: number, over: boolean, pointer?: Point) {
+  const playing = !over && !me.dead && !me.spectating;
+  let closest = 76;
+  let message = "";
+  let hovered: Point | undefined;
+  for (const { point, model, bolt } of pads) {
+    model.group.visible = !over && (bolt === undefined || !(returns[bolt] > now));
+    if (!model.group.visible) continue;
+    const ready = !playing || canCollect(me, model.kind, now);
+    model.available(ready);
+    if (!playing) continue;
+    const label = padInfo[model.kind][ready ? 1 : 0];
+    const range = distance(me, point);
+    if (range < closest) {
+      closest = range;
+      message = label;
+    }
+    if (pointer && distance(pointer, point) < 33) {
+      hovered = point;
+      write(hover, label);
+    }
+  }
+  write(nearby, message);
+  // Keep the aiming area clear when the tank's own status is already explaining the pad.
+  hover.hidden = !hovered || !!message;
+  if (!hover.hidden && hovered) place(hover, hovered);
+}
 
 function countdown(ms: number) {
   return (Math.ceil(ms / 100) / 10).toFixed(1) + "s";
@@ -102,10 +148,8 @@ function paintSlot(id: string, remaining: number, duration: number, active = fal
   write(slot.querySelector("span")!, active ? "NOW" : cooling ? countdown(remaining) : "READY");
 }
 
-export function paintHotbar(me: Player, returns: number[], now: number, over: boolean) {
-  bolts.forEach((bolt, i) => {
-    bolt.hidden = over || returns[i] > now;
-  });
+export function paintHotbar(me: Player, returns: number[], now: number, over: boolean, pointer?: Point) {
+  paintPads(me, returns, now, over, pointer);
   hotbar.hidden = over || !!me.spectating || !!me.dead;
   if (hotbar.hidden) return;
   const ammo = ammoAt(me, now);
@@ -250,7 +294,7 @@ export function scoreboard(match: Match, me: Player, now: number) {
   write(get("rematch"), "Next round in " + secs + "s");
   write(get("hint"), over ? "Round complete" : me.spectating ? "Spectating" :
     me.dead ? "Eliminated · Watching" : `${me.hp} / 3 HP`);
-  write(get("rules"), me.spectating ? "Choose a team to replace a bot" :
+  write(get("rules"), me.spectating ? "Choose a team to join" :
     me.dead ? "Back next round" : "WASD / ↑↓←→ move · Click / Space / X fire · R reload · Shift boost");
 }
 

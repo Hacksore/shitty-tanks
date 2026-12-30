@@ -2,10 +2,10 @@ export { PromptInbox } from "./inbox";
 import { randomName } from "./names";
 import { DurableObject } from "cloudflare:workers";
 import { generateMap, statsFor, PowerUps, advance, collect, simulate, fire, reload, advanceBot, finish, smallerTeam, start } from "./game";
-import { arenaWidth, spawnInset, spawnRows, maps, canFire, magazineSize, maxHp, type Missile, boosting, teamSize, roundTime, type Team, pickups, type Play, type Point, capacity, roomPattern, tick, type Player, type Update } from "../protocol";
+import { botModes, type BotMode, arenaWidth, spawnInset, spawnRows, maps, canFire, magazineSize, maxHp, type Missile, boosting, teamSize, roundTime, type Team, pickups, type Play, type Point, capacity, roomPattern, tick, type Player, type Update } from "../protocol";
 
 export default {
-  fetch(request, _env, ctx) {
+  fetch(request, env, ctx) {
     const url = new URL(request.url);
     const origin = request.headers.get("Origin");
     if (origin && origin !== url.origin) return new Response(null, { status: 403 });
@@ -13,6 +13,15 @@ export default {
       return ctx.exports.PromptInbox.getByName("game").fetch(request);
     }
     const room = url.searchParams.get("room") ?? "";
+    if (url.pathname === "/__room-admin") {
+      const key = (env as Env & { LOCAL_ROOM_KEY?: string }).LOCAL_ROOM_KEY;
+      if (!key || request.headers.get("x-room-key") !== key || request.method !== "POST" ||
+          origin !== url.origin || !["localhost", "127.0.0.1", "[::1]"].includes(url.hostname)) {
+        return new Response(null, { status: 403 });
+      }
+      if (!roomPattern.test(room)) return new Response(null, { status: 400 });
+      return ctx.exports.Room.getByName(room).fetch(request);
+    }
     if (url.pathname !== "/socket" || !roomPattern.test(room)) {
       return new Response("Unknown room", { status: 404 });
     }
@@ -68,7 +77,15 @@ export class Room extends DurableObject {
     this.bots.add({ ...p, bot: true, id: "b" + this.nextBot++, name: this.nextName() });
   }
 
-  private openSlot(team: Team) {
+  private openSlot(team: Team): Player | undefined {
+    if (!this.match.botsEnabled) {
+      const side = this.roster().filter(p => p.team === team);
+      if (side.length >= teamSize) return;
+      const x = (team ? arenaWidth - spawnInset : spawnInset) / arenaWidth;
+      const heading = team ? Math.PI : 0;
+      const y = spawnRows.find(row => side.every(p => p.dead || Math.abs(p.y - row) > .05))!;
+      return { team, id: "", name: "", x, y, heading, aim: heading, hp: maxHp, ammo: magazineSize };
+    }
     const available = [...this.bots].filter(p => p.team === team);
     return available.find(p => !p.dead) ?? available[0];
   }
@@ -79,15 +96,17 @@ export class Room extends DurableObject {
     return { ...slot, id: player.id, name: player.name, bot: false, spectating: false };
   }
 
-  private restart(notify = true) {
+  private restart(notify = true, index = this.match.phase === "over" ? (this.match.map.index + 1) % maps.length : 0) {
     this.inputs.clear();
     this.shots.clear();
     this.missiles.length = 0;
     this.eliminated.clear();
     this.returns.fill(0);
+    const botsEnabled = !notify || this.match.botsEnabled;
+    if (!botsEnabled) this.bots.clear();
     for (const team of [0, 1] as const) {
       const side = this.roster().filter(p => p.team === team);
-      for (let i = side.length; i < teamSize; i++) {
+      for (let i = side.length; botsEnabled && i < teamSize; i++) {
         this.replaceWithBot({ team, id: "", name: "", hp: maxHp, ammo: magazineSize, x: 0, y: 0 });
       }
       this.roster().filter(p => p.team === team).forEach((p, index) => {
@@ -96,11 +115,14 @@ export class Room extends DurableObject {
         p.heading = team ? Math.PI : 0;
       });
     }
-    const map = generateMap(this.match.phase === "over" ? (this.match.map.index + 1) % maps.length : 0);
+    const map = generateMap(index);
+    const modes = this.match.botModes;
     this.match = start(this.roster(), Date.now(), map);
+    this.match.botsEnabled = botsEnabled;
+    if (notify) this.match.botModes = modes;
     this.packs = new PowerUps();
     this.packs.spawn(this.roster(), Date.now(), map);
-    if (notify) this.sync();
+    if (notify) this.sync(undefined, true);
     this.schedule();
     this.wake();
   }
@@ -116,20 +138,61 @@ export class Room extends DurableObject {
     if (!this.match.ends) return;
     this.timer = setTimeout(() => {
       if (this.match.phase === "over") return this.restart();
-      this.missiles.length = 0;
-      finish(this.match, this.roster(), Date.now());
-      this.sync();
-      this.schedule();
+      this.endRound();
     }, Math.max(0, this.match.ends - Date.now()));
   }
 
-  private sync(plays?: Play[]) {
+  private endRound() {
+    this.missiles.length = 0;
+    finish(this.match, this.roster(), Date.now());
+    this.sync();
+    this.schedule();
+  }
+
+  private administer(params: URLSearchParams) {
+    const status = (code: number) => new Response(null, { status: code });
+    if (!this.players.size) return status(409);
+    const action = params.get("action");
+    if (action === "fill") {
+      const enabled = params.get("enabled");
+      if (enabled !== "true" && enabled !== "false") return status(400);
+      if (this.match.botsEnabled !== (enabled === "true")) {
+        this.match.botsEnabled = enabled === "true";
+        this.restart(true, this.match.map.index);
+      }
+    } else if (action === "bots") {
+      const team = params.get("team");
+      const mode = params.get("mode");
+      if ((team !== "0" && team !== "1") || !botModes.some(m => m === mode)) return status(400);
+      this.match.botModes[Number(team)] = mode as BotMode;
+      this.sync();
+      this.wake();
+    } else if (action === "reset") {
+      const map = params.get("map");
+      const index = maps.findIndex((_, i) => String(i) === map);
+      if (index < 0) return status(400);
+      this.restart(true, index);
+    } else if (action === "end") {
+      if (this.match.phase !== "live") return status(409);
+      this.endRound();
+    } else return status(400);
+    return status(204);
+  }
+
+  private sync(plays?: Play[], restarted?: boolean) {
+    if (!this.match.botsEnabled && this.match.phase === "live") {
+      this.match.alive = [0, 0];
+      for (const p of this.roster()) if (!p.dead) this.match.alive[p.team]++;
+    }
     for (const [socket, p] of this.players) socket.serializeAttachment(p);
-    this.broadcast({ type: "match", match: this.match, missiles: this.missiles, packs: this.packs.active, returns: this.returns, now: Date.now(),
+    this.broadcast({ type: "match", restarted, match: this.match, missiles: this.missiles, packs: this.packs.active, returns: this.returns, now: Date.now(),
       players: this.all(), plays });
   }
 
   fetch(request: Request) {
+    if (request.method === "POST" && new URL(request.url).pathname === "/__room-admin") {
+      return this.administer(new URL(request.url).searchParams);
+    }
     const [client, socket] = Object.values(new WebSocketPair());
     const response = new Response(null, { status: 101, webSocket: client });
     if (this.players.size >= capacity) {
@@ -160,6 +223,7 @@ export class Room extends DurableObject {
     this.ctx.acceptWebSocket(socket);
     this.players.set(socket, player);
     if (first) this.restart(false);
+    else if (!this.match.botsEnabled && !player.spectating && this.match.phase === "live") this.match.alive[team]++;
     socket.serializeAttachment(player);
     socket.send(JSON.stringify({
       type: "welcome", match: this.match, missiles: this.missiles, packs: this.packs.active, returns: this.returns, now: Date.now(), id: player.id, players: this.all(),
@@ -217,7 +281,7 @@ export class Room extends DurableObject {
         this.players.set(otherSocket, this.takeSlot(other, player));
         this.players.set(socket, this.takeSlot(player, other));
       } else {
-        if (!player.spectating) this.replaceWithBot(player);
+        if (!player.spectating && this.match.botsEnabled) this.replaceWithBot(player);
         this.players.set(socket, slot ? this.takeSlot(player, slot) : { ...player, spectating: true });
       }
       this.shots.delete(player);
@@ -270,7 +334,7 @@ export class Room extends DurableObject {
       const from = { x: p.x, y: p.y };
       let moved;
       if (p.bot) {
-        if (now < this.match.ends - roundTime + 1800) continue;
+        if (this.match.botModes[p.team] === "frozen" || now < this.match.ends - roundTime + 1800) continue;
         moved = advanceBot(p, roster, now, this.match.map);
       } else {
         const input = this.inputs.get(p);
@@ -284,7 +348,7 @@ export class Room extends DurableObject {
       }
       const aim = this.shots.get(p);
       if (aim !== undefined) p.aim = aim;
-      if (p.bot || aim !== undefined) {
+      if (p.bot ? this.match.botModes[p.team] === "active" : aim !== undefined) {
         const missile = fire(p, this.nextMissile, now);
         if (missile) {
           this.nextMissile++;
@@ -337,7 +401,7 @@ export class Room extends DurableObject {
       this.bots.clear();
       return;
     }
-    if (!player.spectating) this.replaceWithBot(player);
+    if (!player.spectating && this.match.botsEnabled) this.replaceWithBot(player);
     this.broadcast({ type: "leave", id: player.id });
     if (!player.spectating) this.sync();
     this.wake();

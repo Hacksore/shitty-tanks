@@ -133,25 +133,15 @@
     #combat div, #combat b { font-size: 10px; }
     #combat div:nth-child(n+3) { display:none; }
   }
-  .shield { width: 2.5cqw; height: 2.8cqw; transform: translate(-50%, -50%);
-    filter: drop-shadow(0 0 .65cqw #47e8ff99); }
-  .shield::before, .shield::after { content: ""; position: absolute; inset: 0; background: #a5faff;
-    clip-path: polygon(50% 0, 97% 17%, 91% 61%, 76% 83%, 50% 100%, 24% 83%, 9% 61%, 3% 17%); }
-  .shield::after { inset: 12%; background: linear-gradient(90deg, #16c1df 50%, #076ba3 50%); }
   .tag.shielded .health::after { box-shadow: 0 0 .5cqw #58efff; }
   .tag.shielded::before { content: ""; position: absolute; inset: -2.25cqw; border: 2px solid #75f6ff;
     border-radius: 50%; box-shadow: inset 0 0 1cqw #27c9ffa6, 0 0 .6cqw #27c9ff88; }
-  .medkit { width: 2.6cqw; height: 2.15cqw; transform: translate(-50%, -50%);
-    background: #db355d; border: 1px solid #ffa1b8; border-radius: .48cqw;
-    box-shadow: inset 0 -.3cqw #962440, inset 0 .16cqw #ff829f, 0 0 1.5cqw #ff416c66; }
-  .medkit::before { content: ""; position: absolute; width: 38%; height: 16%; bottom: 100%; left: 31%;
-    border: .18cqw solid #ffa1b8; border-bottom: 0; border-radius: .25cqw .25cqw 0 0; box-sizing: border-box; }
-  .medkit::after { content: ""; position: absolute; inset: 15% 23% 20%; background: white;
-    clip-path: polygon(34% 0,66% 0,66% 34%,100% 34%,100% 66%,66% 66%,66% 100%,34% 100%,34% 66%,0 66%,0 34%,34% 34%); }
-  .bolt { position: fixed; transform: translate(-50%, -50%) rotate(45deg); height: 2cqw; width: 2cqw;
-    border: 1px solid #85ffc4; border-radius: 7px; background: #10352c; box-shadow: 0 0 18px #75ffc048; }
-  .bolt::after { content: ""; position: absolute; inset: 12% 20%; background: #a5ffd0;
-    transform: rotate(-45deg); clip-path: polygon(60% 0, 100% 0, 63% 41%, 100% 41%, 18% 100%, 38% 56%, 0 56%); }
+  #pickupStatus, .pickupTip { position: absolute; width: max-content; white-space: nowrap;
+    background: #08111df5; border: 1px solid #647992; color: #f1f6ff; padding: 4px 7px;
+    border-radius: 6px; font: bold 11px/1.2 ui-monospace, monospace; box-shadow: 0 2px 6px #0006; }
+  #pickupStatus { top: calc(100% + 3px); left: 50%; transform: translateX(-50%); }
+  #pickupStatus:empty { display: none; }
+  .pickupTip { z-index: 2; transform: translate(-50%,calc(-100% - 1.4cqw)); }
   .tag.boosting::after { color: #081610; background: #a5ffd0; box-shadow: 0 0 16px #75ffc0; }
 
   #hint { font: 650 16px system-ui; margin-bottom: 6px; }
@@ -161,9 +151,21 @@
   #notice { bottom: 122px; color: white; font-weight: bold; text-shadow: 0 1px 5px black; }
   #identity { background: transparent; border: none; padding: 0; margin-left: 0; }
   #identity::after { content: " ✎"; color: var(--dim); }
-  #rename { position: fixed; inset: 50% auto auto 50%; transform: translate(-50%, -50%);
+  #adminButton:not([hidden]) { display: inline-block; margin: 6px 0 0 4px; color: #a5ffd0; }
+  #toggleScores { display: inline-block; }
+  #admin { width: min(310px, 82vw); padding: 18px; font: inherit; }
+  #admin h2 { margin: 0; font-size: 16px; }
+  #admin p { color: var(--dim); line-height: 1.5; margin: 6px 0 12px; }
+  #admin label, #admin .actions { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 8px; }
+  #admin select { width: 55%; padding: 6px; font: inherit; color: white; background: #080e17; border: 1px solid #43536a; border-radius: 5px; }
+  #admin button { margin: 0; padding: 7px 10px; }
+  #adminClose { float: right; }
+  #admin hr { border: none; border-top: 1px solid #354256; margin: 16px 0; }
+  #resetRound { color: #a5ffd0; border-color: #417858; }
+  #adminStatus { display: block; margin-top: 12px; min-height: 1.3em; color: #ffcf86; }
+  #rename, #admin { position: fixed; inset: 50% auto auto 50%; transform: translate(-50%, -50%);
     margin: 0; pointer-events: auto; background: #101926; color: white; border: 1px solid #43536a; border-radius: 10px; }
-  #rename::backdrop { background: #05091088; }
+  #rename::backdrop, #admin::backdrop { background: #05091088; }
   #rename input { display: block; user-select: text; margin: 10px 0; padding: 8px; width: 210px;
     font: inherit; color: white; background: #080e17; border: 1px solid #567393; border-radius: 5px; }
   #rename button { display: inline-block; margin-right: 6px; }
@@ -313,11 +315,30 @@
 </form>
 <header class="game"><button id="identity" title="Change username" popovertarget="rename"></button>
   <button id="toggleScores" aria-controls="scores" aria-expanded="false" aria-keyshortcuts="B">Scoreboard <kbd>B</kbd><span id="myScore"></span></button>
+  <button id="adminButton" hidden popovertarget="admin">Admin</button>
   <div id="scores" hidden>
     <div>Round standings <span>Frags</span></div>
     <ol id="rankings" aria-label="Frags this round"></ol>
   </div>
 </header>
+<div popover id="admin" role="dialog" aria-labelledby="adminHeading">
+  <button id="adminClose" popovertarget="admin" popovertargetaction="hide" aria-label="Close admin menu">✕</button>
+  <h2 id="adminHeading">Game master</h2>
+  <p id="adminRoom"></p>
+  <label>Fill empty seats <select id="botFill"><option value="true">Bots on</option><option value="false">Bots off</option></select></label>
+  <p>Switching bots on or off starts a fresh round on this map.</p>
+  <label data-team="0">Volt bots <select id="voltBots"></select></label>
+  <label data-team="1">Ember bots <select id="emberBots"></select></label>
+  <p>Team settings apply immediately when bots are on.</p>
+  <hr>
+  <label>Map for reset <select id="adminMap"></select></label>
+  <p>Reset starts a fresh round and clears scores. End round shows results before the next map.</p>
+  <div class="actions">
+    <button id="endRound">End round</button>
+    <button id="resetRound">Reset round</button>
+  </div>
+  <span id="adminStatus" role="status"></span>
+</div>
 <aside><span></span> · <output>Connecting…</output><div><button id="sound" aria-label="Game sound" aria-keyshortcuts="M" title="Toggle sound (M)">Sound on</button><button id="invite">Invite ↗</button></div></aside>
 <section class="game" aria-label="Scoreboard">
   <span data-team="0"><em>VOLT</em> <b id="volt">0</b></span>
@@ -368,6 +389,7 @@
   <div class="skill" id="boost" aria-label="Boost">
     <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M11 2H21L14 10H20L5 23 10 14H4Z"/></svg><span></span>
   </div>
+  <span id="pickupStatus" role="status"></span>
   <svg id="shieldStatus" viewBox="0 0 24 24" role="img" aria-label="Shield active"><path d="M12 1 22 5V11Q22 18 12 23Q2 18 2 11V5Z"/></svg>
 </div>
 <script type="module" src="/src/client/main.ts"></script>

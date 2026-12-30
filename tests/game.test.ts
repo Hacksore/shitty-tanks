@@ -350,3 +350,11 @@ test("horizontal reflectors reverse vertical shots and trapped shots expire", ()
   assert.equal(plays.filter(p => p.reflected).length, 6);
   assert.equal(shots.length, 0);
 });
+
+test("a solo player can practice without triggering a team wipe", () => {
+  const p = player("solo", 0);
+  const match = start([p], 0);
+  match.botsEnabled = false;
+  simulate(match, [p], new Map(), [fire(p, 1, 0)!], tick);
+  assert.equal(match.phase, "live");
+});

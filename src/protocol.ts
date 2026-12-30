@@ -29,6 +29,14 @@ export type Player = Point & {
   ammo: number; reloadUntil?: number;
   burstUntil?: number; refillAt?: number; heading?: number; bot?: boolean; dead?: boolean; ready?: number;
 };
+export type PickupKind = Pack["kind"] | "boost";
+export function canCollect(p: Player, kind: PickupKind, now: number) {
+  if (p.dead || p.spectating) return false;
+  if (kind === "shield") return !p.shield;
+  if (kind === "medkit") return p.hp < maxHp;
+  return (p.refillAt ?? 0) > now;
+}
+
 // The room can sleep while reloading. Both sides derive the refill from server time.
 export function ammoAt(p: Player, now: number) {
   return p.reloadUntil !== undefined && now >= p.reloadUntil ? magazineSize : p.ammo;
@@ -38,7 +46,11 @@ export function canFire(p: Player, now: number) {
 }
 export type CombatStats = { shots: number; hits: number; damage: number };
 export type Result = Pick<Player, "id" | "name" | "team" | "bot"> & CombatStats & { frags: number };
+export const botModes = ["active", "passive", "frozen"] as const;
+export type BotMode = typeof botModes[number];
 export type Match = {
+  botsEnabled: boolean;
+  botModes: [BotMode, BotMode];
   map: Battlefield; frags: Record<string, number>; stats: Record<string, CombatStats>; results?: Result[];
   phase: "live" | "over"; ends: number; alive: [number, number];
 };
@@ -46,7 +58,7 @@ export type Missile = Point & { id: number; actor: string; name: string; team: T
 export type Play = { actor: string; name: string; team: Team; target?: string; hit: Point; angle: number; reflected?: boolean; blocked?: boolean; hp?: number; teamWipe?: boolean };
 export type Update =
   | { type: "welcome"; id: string; players: Player[]; missiles: Missile[]; match: Match; now: number; packs: Pack[]; returns: number[] }
-  | { type: "match"; players: Player[]; missiles: Missile[]; match: Match; now: number; packs: Pack[]; returns: number[]; plays?: Play[] }
+  | { type: "match"; restarted?: boolean; players: Player[]; missiles: Missile[]; match: Match; now: number; packs: Pack[]; returns: number[]; plays?: Play[] }
   | { type: "move"; now: number; players: Player[]; missiles?: Missile[]; packs?: Pack[]; returns?: number[] }
   | { type: "leave"; id: string }
   | { type: "nameError"; reason: string }

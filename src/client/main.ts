@@ -1,7 +1,7 @@
 import { unproject, worldKeys } from "./projection";
 import type { Effect } from "./sound";
 import { drawScene, announceDeath, leaderboard, avatar, renderPacks, renderMissiles, renderMap, impactEffect, paintHotbar, get, log, scoreboard, write } from "./arena";
-import { type Decision, canFire, heading, type Point, capacity, teamSize, roomPattern, tick, type Match, type Player, keys, teams, type Update } from "../protocol";
+import { maps, botModes, type Decision, canFire, heading, type Point, capacity, teamSize, roomPattern, tick, type Match, type Player, keys, teams, type Update } from "../protocol";
 
 // Audio is optional. Start networking even if the sound module fails to load.
 const soundButton = document.querySelector<HTMLButtonElement>("#sound")!;
@@ -42,6 +42,69 @@ for (const choice of choices) {
     role = choice.value;
     socket.send(role);
   };
+}
+
+const ownerPage = import.meta.env.DEV && ["localhost", "127.0.0.1", "[::1]"].includes(location.hostname);
+const admin = get("admin");
+const botFill = admin.querySelector<HTMLSelectElement>("#botFill")!;
+const botSelectors = admin.querySelectorAll<HTMLSelectElement>("[data-team] select");
+const mapSelector = admin.querySelector<HTMLSelectElement>("#adminMap")!;
+const endButton = admin.querySelector<HTMLButtonElement>("#endRound")!;
+function syncAdmin(newRound: boolean) {
+  if (!ownerPage) return;
+  botFill.value = String(match.botsEnabled);
+  botSelectors.forEach((selector, i) => {
+    selector.value = match.botModes[i];
+    selector.disabled = !match.botsEnabled;
+  });
+  if (newRound) mapSelector.value = String(match.map.index);
+  endButton.disabled = match.phase !== "live";
+}
+
+if (ownerPage) {
+  get("adminButton").hidden = false;
+  write(get("adminRoom"), "#" + room + " · Local controls");
+  maps.forEach(({ name }, i) => mapSelector.add(new Option(name, String(i))));
+  const feedback = get("adminStatus");
+  admin.addEventListener("toggle", () => {
+    if (admin.matches(":popover-open")) {
+      release();
+      syncAdmin(true);
+      write(feedback, "");
+      botFill.focus();
+    }
+  });
+  admin.addEventListener("keydown", e => e.stopPropagation());
+  admin.addEventListener("keyup", e => e.stopPropagation());
+  const controls = admin.querySelectorAll<HTMLButtonElement | HTMLSelectElement>("select, .actions button");
+  async function command(action: string, options: Record<string, string> = {}) {
+    const query = new URLSearchParams({ room, action, ...options });
+    controls.forEach(node => node.disabled = true);
+    write(feedback, "Applying…");
+    try {
+      const response = await fetch("/__room-admin?" + query, {
+        method: "POST", headers: { "X-Game-Master": "1" }, redirect: "error", signal: AbortSignal.timeout(5000),
+      });
+      write(feedback, response.status === 204 ? "Applied to #" + room :
+        response.status === 403 ? "Local access required" : "Room unavailable or round already over");
+    } catch {
+      write(feedback, "Could not reach the room");
+    } finally {
+      controls.forEach(node => node.disabled = false);
+      syncAdmin(false);
+    }
+  }
+  botFill.onchange = () => void command("fill", { enabled: botFill.value });
+  const labels = { active: "Move and fire", passive: "Move only", frozen: "Frozen" };
+  botSelectors.forEach((selector, i) => {
+    for (const mode of botModes) selector.add(new Option(labels[mode], mode));
+    selector.onchange = () => void command("bots", { team: String(i), mode: selector.value });
+  });
+  get("resetRound").onclick = () => void command("reset", { map: mapSelector.value });
+  endButton.onclick = () => void command("end");
+} else {
+  get("adminButton").remove();
+  admin.remove();
 }
 
 const nameForm = document.querySelector<HTMLFormElement>("#rename")!;
@@ -104,7 +167,7 @@ function updateRoster() {
     choice.title = full && !me.spectating ? "Swap tanks with a player on this team" : "";
     write(choice.querySelector("b")!, choice.value === "spectate" ? String(watching) : count + "/" + teamSize);
   }
-  const bots = 2 * teamSize - humans[0] - humans[1];
+  const bots = players.size - watching - humans[0] - humans[1];
   status.value = `${players.size - bots} / ${capacity} · ${bots} bot${bots === 1 ? "" : "s"}`;
 }
 const boostKeys = new Set<string>();
@@ -121,6 +184,7 @@ function flash(message: string) {
 }
 
 function reset() {
+  if (admin.matches(":popover-open")) admin.hidePopover();
   for (const p of players.values()) p.remove();
   players.clear();
   renderMissiles([]);
@@ -159,10 +223,10 @@ function updateRoom(update: Update) {
     if (update.missiles) renderMissiles(update.missiles);
     if (update.packs) renderPacks(update.type !== "move" && update.match.phase === "over" ? [] : update.packs);
     if (update.returns) returns = update.returns;
-    const newRound = update.type === "welcome" || (update.type === "match" && match.phase !== "live" && update.match.phase === "live");
+    const newRound = update.type === "welcome" || (update.type === "match" && !!update.restarted);
     if (update.type !== "move") {
       offset = update.now - Date.now();
-      if (update.type === "match" && match.phase !== update.match.phase) {
+      if (update.type === "match" && (newRound || match.phase !== update.match.phase)) {
         const [volt, ember] = update.match.alive;
         if (newRound) play("start");
         else if (volt === ember || local?.player.spectating) play("draw", .8, .22);
@@ -170,8 +234,9 @@ function updateRoom(update: Update) {
       }
       renderMap(update.match.map, newRound);
       match = update.match;
+      syncAdmin(newRound);
       if (newRound || match.phase === "over") showScores = undefined;
-      if (newRound && match.phase === "live") flash(`${teamSize}v${teamSize} · Last team standing`);
+      if (newRound && match.phase === "live") flash(match.botsEnabled ? `${teamSize}v${teamSize} · Last team standing` : "Humans only · Bots off");
       const ids = new Set(update.players.map(p => p.id));
       for (const [id, view] of players) {
         if (ids.has(id)) continue;
@@ -384,7 +449,7 @@ window.setInterval(() => {
   aim();
   const now = time();
   for (const view of players.values()) view.paint(now, match.phase === "live");
-  paintHotbar(local.player, returns, now, match.phase === "over");
+  paintHotbar(local.player, returns, now, match.phase === "over", pointer);
   scoreboard(match, local.player, now);
 }, tick);
 
@@ -609,7 +674,6 @@ function setupComposer(input: HTMLTextAreaElement, form: HTMLFormElement, saveDr
   const review = get("review");
   const draft = get("draft");
   const submit = document.querySelector<HTMLButtonElement>("#submitPrompt")!;
-  const ownerPage = import.meta.env.DEV && ["localhost", "127.0.0.1", "[::1]"].includes(location.hostname);
   const resetComposer = setupComposer(input, form, !ownerPage);
   let firstId: string | undefined;
   let deciding = false;
