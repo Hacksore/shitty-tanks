@@ -70,7 +70,8 @@ test("5v5 team swaps, bot replacement, elimination, rematch, spectators and room
   const rival = second.update.players.find(p => p.id === id)!;
   assert.equal(second.update.players.length, 10);
   assert.equal(second.update.players.filter(p => p.bot).length, 8);
-  assert.ok(initial.players.some(p => p.bot && p.team === rival.team && p.x === rival.x && p.y === rival.y));
+  assert.ok(initial.players.filter(p => p.team === rival.team).every(p => p.concealed && !p.x && !p.y));
+  assert.ok(!rival.concealed);
   const others = await Promise.all(Array.from({ length: 8 }, () => join()));
   const viewer = await join();
   assert.equal(viewer.update.type, "welcome");
@@ -91,7 +92,7 @@ test("5v5 team swaps, bot replacement, elimination, rematch, spectators and room
   viewer.socket.send("volt");
   await denied;
 
-  assert.equal(new Set(initial.players.map(p => p.x + "," + p.y)).size, 10);
+  assert.equal(new Set(viewer.update.players.filter(p => !p.spectating).map(p => p.x + "," + p.y)).size, 10);
   const original = initial.players.find(p => p.id === initial.id)!;
   for (const team of [1, 0] as const) {
     const swapped = waitFor(viewer.socket, u => u.type === "match" &&
@@ -144,7 +145,7 @@ test("5v5 team swaps, bot replacement, elimination, rematch, spectators and room
   await filled;
   const restarted = waitFor(first.socket, u => u.type === "match" && u.match.phase === "live" &&
     u.match.map.index !== initial.match.map.index && u.match.alive.every(n => n === 5) && !Object.keys(u.match.frags).length &&
-    u.players.every(p => !p.dead && p.hp === 3 && p.ammo === 3));
+    u.players.every(p => !p.dead && (p.concealed || (p.hp === 3 && p.ammo === 3))));
   await restarted;
 
   const boost = waitFor(first.socket, u => u.type === "move" &&

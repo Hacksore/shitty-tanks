@@ -29,7 +29,7 @@ export type Point = { x: number; y: number };
 export type Pack = Point & { kind: "medkit" | "shield" };
 export type Player = Point & {
   id: string; name: string; hp: number; shield?: boolean; aim?: number; team: Team; spectating?: boolean;
-  heavy?: boolean; ammo: number; reloadUntil?: number;
+  concealed?: boolean; heavy?: boolean; ammo: number; reloadUntil?: number;
   burstUntil?: number; refillAt?: number; heading?: number; bot?: boolean; dead?: boolean; ready?: number;
 };
 export type PickupKind = Pack["kind"] | typeof pickups[number]["kind"];
@@ -59,7 +59,7 @@ export type Match = {
   phase: "live" | "over"; ends: number; alive: [number, number];
 };
 export type Missile = Point & { id: number; actor: string; name: string; team: Team; angle: number; heavy?: boolean; bounces?: number };
-export type Play = { actor: string; name: string; team: Team; target?: string; hit: Point; angle: number; detonation?: boolean; reflected?: boolean; blocked?: boolean; hp?: number; teamWipe?: boolean };
+export type Play = { actor: string; name: string; team: Team; target?: string; hit: Point; angle: number; concealed?: boolean; detonation?: boolean; reflected?: boolean; blocked?: boolean; hp?: number; teamWipe?: boolean };
 export type Update =
   | { type: "welcome"; id: string; players: Player[]; missiles: Missile[]; match: Match; now: number; packs: Pack[]; returns: number[] }
   | { type: "match"; restarted?: boolean; players: Player[]; missiles: Missile[]; match: Match; now: number; packs: Pack[]; returns: number[]; plays?: Play[] }
@@ -126,6 +126,14 @@ export function obstruction(p: Point, dx: number, dy: number, bounds: Bounds) {
     }
   }
   return nearest;
+}
+
+export const visionRadius = 520;
+
+export function sees(origin: Point, target: Point, map: Battlefield) {
+  const dx = target.x - origin.x, dy = target.y - origin.y;
+  return (dx * arenaWidth) ** 2 + (dy * arenaHeight) ** 2 <= visionRadius ** 2 &&
+    !obstruction(origin, dx, dy, geometry(map).missileWalls);
 }
 
 function guideSegment(p: Point, angle: number, map: Battlefield) {

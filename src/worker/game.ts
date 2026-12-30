@@ -1,3 +1,4 @@
+import { teamVision } from "./vision.ts";
 import { nextWaypoint } from "./pathfinding.ts";
 import { cornerWidth, cornerDepth, bayDepth, bayWidth, gateLanes, blastRadius, heavyRespawn, canCollect, geometry, spawnInset, spawnRows, durability, type Battlefield, type Block, ammoAt, canFire, magazineSize, reloadTime, maps, obstruction, maxHp, tankRadius, type Missile, type Pack, boosting, burstTime, rechargeTime, pickups, pickupTime, arenaWidth, arenaHeight, heading, keys, speed, tick, cooldown, roundTime, type Point, type Match, type Player, type Play, type Team } from "../protocol.ts";
 
@@ -254,11 +255,15 @@ export function advanceBot(bot: Player, roster: Player[], now: number, map: Batt
   const rivals = roster.filter(p => p.team !== bot.team && !p.dead && !p.spectating);
   const range = (p: Point) => Math.hypot((p.x - bot.x) * arenaWidth, (p.y - bot.y) * arenaHeight);
   rivals.sort((a, b) => range(a) - range(b));
+  const visible = teamVision(bot.team, roster, map);
+  const spotted = rivals.filter(visible);
+  // Navigate toward contact, but only aim and fire at targets the team sees.
+  delete bot.aim;
   let target: Player | undefined;
-  for (const rival of rivals) {
+  for (const rival of spotted.length ? spotted : rivals) {
     const waypoint = nextWaypoint(map, bot, rival);
     if (!waypoint) continue;
-    bot.aim = heading(bot, rival);
+    if (spotted.length) bot.aim = heading(bot, rival);
     if (waypoint !== rival) {
       // Follow verified segments exactly, without overshooting short corner turns.
       return move(bot, (waypoint.x - bot.x) * arenaWidth, (waypoint.y - bot.y) * arenaHeight,

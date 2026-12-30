@@ -1,3 +1,4 @@
+import { teamView } from "./vision";
 export { PromptInbox } from "./inbox";
 import { randomName } from "./names";
 import { DurableObject } from "cloudflare:workers";
@@ -236,9 +237,9 @@ export class Room extends DurableObject {
     if (first) this.restart(false);
     else if (!this.match.botsEnabled && !player.spectating && this.match.phase === "live") this.match.alive[team]++;
     socket.serializeAttachment(player);
-    socket.send(JSON.stringify({
+    socket.send(JSON.stringify(teamView({
       type: "welcome", match: this.match, missiles: this.missiles, packs: this.packs.active, returns: this.returns, now: Date.now(), id: player.id, players: this.all(),
-    } satisfies Update));
+    }, player.spectating ? undefined : player.team, this.match, this.roster())));
     if (!first) {
       if (player.spectating) this.broadcast({ type: "move", now: Date.now(), players: [player] }, socket);
       else this.sync();
@@ -360,7 +361,7 @@ export class Room extends DurableObject {
       const aim = this.shots.get(p);
       if (aim !== undefined) p.aim = aim;
       if (p.bot ? this.match.botModes[p.team] === "active" : aim !== undefined) {
-        const missile = fire(p, this.nextMissile, now);
+        const missile = (!p.bot || p.aim !== undefined) && fire(p, this.nextMissile, now);
         if (missile) {
           this.nextMissile++;
           this.missiles.push(missile);
@@ -423,9 +424,17 @@ export class Room extends DurableObject {
   }
 
   private broadcast(update: Update, except?: WebSocket) {
-    const data = JSON.stringify(update);
-    for (const socket of this.players.keys()) {
-      if (socket !== except && socket.readyState === WebSocket.OPEN) socket.send(data);
+    const roster = this.roster();
+    const packets = new Map<Team | undefined, string>();
+    for (const [socket, player] of this.players) {
+      if (socket === except || socket.readyState !== WebSocket.OPEN) continue;
+      const team = player.spectating ? undefined : player.team;
+      let packet = packets.get(team);
+      if (!packet) {
+        packet = JSON.stringify(teamView(update, team, this.match, roster));
+        packets.set(team, packet);
+      }
+      socket.send(packet);
     }
   }
 }

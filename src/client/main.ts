@@ -271,7 +271,7 @@ function updateRoom(update: Update) {
       if (!!view.player.spectating !== !!p.spectating || view.player.team !== p.team) {
         log(`${p.name} ${p.spectating ? "is spectating" : "joined " + teams[p.team]}`, p.spectating ? undefined : p.team);
       }
-      const relocated = newRound || view.player.team !== p.team;
+      const relocated = newRound || view.player.team !== p.team || !!view.player.concealed !== !!p.concealed;
       if (self) {
         local = view;
         if (relocated || !!view.player.spectating !== !!p.spectating) {
@@ -324,7 +324,7 @@ function updateRoom(update: Update) {
         const victim = target ? players.get(target)?.player : undefined;
         const me = local?.player;
         const self = !!target && target === me?.id;
-        impactEffect(event, victim, self);
+        if (!event.concealed) impactEffect(event, victim, self);
         if (event.detonation) play("blast", actor === me?.id ? 1 : .6);
         if (event.reflected) play("deflect", .25);
         if (!victim || !me) continue;

@@ -1,6 +1,6 @@
 import { createScene, pickupPlatforms } from "./scene";
 import { direction, project, span, tilt, rise, fireHeight } from "./projection";
-import { blastRadius, maxHp, canCollect, ammoAt, magazineSize, reloadTime, arenaWidth, arenaHeight, maps, type Battlefield, type Point, heading, aimPath, gateLanes, roundTime, type Play, cooldown, type Missile, boosting, rechargeTime, teams, type Match, type Player, type Team } from "../protocol";
+import { geometry, obstruction, sees, visionRadius, blastRadius, maxHp, canCollect, ammoAt, magazineSize, reloadTime, arenaWidth, arenaHeight, maps, type Battlefield, type Point, heading, aimPath, gateLanes, roundTime, type Play, cooldown, type Missile, boosting, rechargeTime, teams, type Match, type Player, type Team } from "../protocol";
 import { createTank } from "./cursor";
 
 export const get = (id: string) => document.getElementById(id)!;
@@ -60,7 +60,62 @@ function layoutNameplates() {
   }
 }
 
+// Draw in deck coordinates, then project once into the isometric camera.
+const fog = document.createElement("canvas");
+fog.width = fog.height = span / 2;
+fog.id = "fog";
+fog.setAttribute("aria-hidden", "true");
+get("field").append(fog);
+const mask = fog.getContext("2d")!;
+const rays = Array.from({ length: 160 }, (_, i) => {
+  const angle = i * Math.PI / 80;
+  return { x: Math.cos(angle) * visionRadius, y: Math.sin(angle) * visionRadius };
+});
+let lastVision = "";
+let scouts: Point[] = [];
+
+function paintFog(me: Player | undefined, over: boolean) {
+  fog.hidden = !me || !!me.spectating || over || !terrain;
+  if (fog.hidden || !terrain || !me) return;
+  scouts = [];
+  for (const plate of plates) {
+    if (!plate.tag.hidden && plate.tag.dataset.team === String(me.team)) scouts.push(plate.center);
+  }
+  const key = scouts.map(p => Math.round(p.x * arenaWidth) + "," + Math.round(p.y * arenaHeight)).join(";");
+  if (key === lastVision) return;
+  lastVision = key;
+  mask.clearRect(0, 0, fog.width, fog.height);
+  mask.save();
+  mask.translate(fog.width / 2, fog.height / 2);
+  mask.scale(.5, .5);
+  mask.rotate(-Math.PI / 4);
+  mask.translate(-arenaWidth / 2, -arenaHeight / 2);
+  mask.fillStyle = "#030a1b";
+  mask.fillRect(0, 0, arenaWidth, arenaHeight);
+  const bounds = geometry(terrain).missileWalls;
+  for (const wall of terrain.walls) {
+    if (wall.kind === "edge") mask.clearRect(wall.x, wall.y, wall.width, wall.height);
+  }
+  mask.globalCompositeOperation = "destination-out";
+  for (const p of scouts) {
+    const x = p.x * arenaWidth, y = p.y * arenaHeight;
+    mask.beginPath();
+    for (const ray of rays) {
+      const t = obstruction(p, ray.x / arenaWidth, ray.y / arenaHeight, bounds)?.at ?? 1;
+      mask.lineTo(x + ray.x * t, y + ray.y * t);
+    }
+    mask.closePath();
+    const light = mask.createRadialGradient(x, y, visionRadius * .78, x, y, visionRadius);
+    light.addColorStop(0, "#000");
+    light.addColorStop(1, "#0000");
+    mask.fillStyle = light;
+    mask.fill();
+  }
+  mask.restore();
+}
+
 export function drawScene(me: Player | undefined, returns: number[], now: number, over: boolean, pointer?: Point) {
+  paintFog(me, over);
   // Resolve lighting for new pads and player changes before their first visible frame.
   if (me) paintPads(me, returns, now, over, pointer);
   // Compress the platform under the treads using interpolated tank positions.
@@ -90,6 +145,7 @@ export function renderMap(map: Battlefield, reset: boolean) {
     get("combat").replaceChildren();
     get("incoming").textContent = "";
   }
+  lastVision = "reset";
   terrain = map;
   world.map(map, reset);
 }
@@ -141,7 +197,7 @@ function paintPads(me: Player, returns: number[], now: number, over: boolean, po
   let message = "";
   let hovered = "";
   for (const { point, model, slot } of pads) {
-    model.group.visible = !over && (slot === undefined || !(returns[slot] > now));
+    model.group.visible = !over && (fog.hidden || scouts.some(p => sees(p, point, terrain!))) && (slot === undefined || !(returns[slot] > now));
     if (!model.group.visible) continue;
     const ready = !playing || canCollect(me, model.kind, now);
     model.available(ready);
@@ -284,6 +340,7 @@ export function avatar(player: Player, local = false) {
     tag.prepend(guide);
   }
   const cursor = createTank(local, tag, world);
+  tag.dataset.team = String(player.team);
   const label = { tag, plate, center: cursor.center, local };
   plates.add(label);
   if (local) tag.classList.add("self");

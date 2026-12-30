@@ -39,7 +39,15 @@ numbers, spaces, hyphens or underscores. The browser remembers your choice.
 By default, every round is **5v5**. Open a room alone to play alongside four bots against
 five bots. New arrivals replace bots, and bots take over disconnected players.
 Bots use A* to navigate around cover and recalculate routes as targets move
-or destructible walls break. They keep aiming at the opponent while turning.
+or destructible walls break. They can pursue opponents through the
+fog, but only aim and fire at enemies their team can see.
+
+**Fog of war** gives each living tank 520 units of sight, shared across its
+team. Cover blocks vision until destroyed or opened. Unseen terrain stays dim,
+while enemy tanks, incoming missiles and pickups disappear outside vision.
+You keep team vision after elimination. Spectators and the round-end screen
+show the whole arena.
+
 The top scoreboard shows survivors. Click Scoreboard or press **B** to
 toggle the live frag rankings. The player who lands the killing shot earns
 one frag. Frags stay with players across swaps and reset each round.
