@@ -48,9 +48,8 @@ The team buttons show human seats taken.
 Steer with WASD, the arrow keys or Vim keys (H left, J down, K up, L right). Release to stop normal movement.
 Aim with the mouse and fire with **left click, Space or X**. Each tank holds three missiles.
 Shots are spaced 600 ms apart. An empty magazine reloads automatically
-in 1.8 seconds. Press **R** to reload early. The strip beneath your tank shows remaining
-shots and the reload countdown. Everyone can see a countdown beside a
-reloading tank’s name. Holding fire resumes shooting after reload.
+in 1.8 seconds. Press **R** to reload early. The bottom HUD shows your health,
+ammo, reload countdown, boost cooldown, shield and pickup hints. Holding fire resumes shooting after reload.
 
 Each team starts behind five indestructible barriers in its own base. Drive
 up or down to reach a gap before advancing or shooting across the arena.
@@ -75,8 +74,8 @@ to recover 1 HP. Full-health tanks leave it for someone else. Each collected
 pack reappears at a random open spot after 8–14 seconds.
 
 Two cyan shield pickups also spawn in random open spots and return after
-8–14 seconds. Drive over one to block the next missile. A glowing ring marks
-protected tanks. Shields do not stack and reset each round.
+8–14 seconds. Drive over one to block the next missile. A cyan outline around the
+health bar marks protected tanks. Shields do not stack and reset each round.
 
 Tap Shift while moving to boost at 2.75× speed for 200 ms in a straight line.
 Boost recharges in five seconds. Collect a lightning bolt to refill instantly.
@@ -90,7 +89,7 @@ kills. A finishing blow against the last opponent takes priority as a team kill.
 Press M or use the Sound button to toggle sound effects. Sound starts after
 your first key press or click. Your browser remembers the setting.
 
-The same strip shows the boost cooldown and an active shield. Rounds rotate
+Rounds rotate
 through Foundry, Glacier Pass, Sun Temple and Neon Circuit. The server generates
 new mirrored cover each round. Wooden crates crack and break after three hits,
 reinforced blocks take five, and stone blocks are permanent. All players see

@@ -448,7 +448,7 @@ window.setInterval(() => {
   if (!local) return;
   aim();
   const now = time();
-  for (const view of players.values()) view.paint(now, match.phase === "live");
+  for (const view of players.values()) view.paint(match.phase === "live");
   paintHotbar(local.player, now, match.phase === "over");
   scoreboard(match, local.player, now);
 }, tick);

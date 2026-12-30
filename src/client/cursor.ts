@@ -75,7 +75,6 @@ export function createTank(local: boolean, tag: HTMLElement, world: ReturnType<t
     const left = screen.x * field.clientWidth, top = screen.y * field.clientHeight;
     tag.style.transform = `translate3d(${left}px,${top}px,0)`;
     tag.style.setProperty("--x", left + "px");
-    tag.classList.toggle("below", top < 40 + field.clientWidth / span * 24);
     model.root.position.set((x - .5) * arenaWidth, 0, (y - .5) * arenaHeight);
     model.hull.rotation.y = -angle;
     if (now < trailUntil && !reducedMotion.matches &&

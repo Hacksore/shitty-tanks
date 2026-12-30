@@ -89,17 +89,17 @@
   #clock { font-size: 21px; }
   #mode, #rules { color: var(--dim); }
   footer { bottom: 10px; }
-  #hotbar { position: absolute; top: calc(var(--gap) + 3px); left: 0; display: flex;
-    transform: translateX(clamp(calc(2px - var(--x)), -50%, calc(100cqw - var(--x) - 100% - 2px)));
-    align-items: center; gap: 4px; padding: 3px 5px; width: max-content; white-space: nowrap;
-    font: bold 10px/1 ui-monospace, monospace; background: #080f1bf2; border: 1px solid #526078;
-    border-radius: 6px; box-shadow: 0 2px 5px #0008; }
-  .tag.below #hotbar { top: calc(var(--gap) + 41px); }
+  #playerHud { display: flex; align-items: center; justify-content: center; gap: 14px;
+    width: fit-content; margin: 0 auto 8px; padding: 7px 14px; background: #0c1421f5;
+    border: 1px solid #35465b; border-radius: 8px; font: bold 12px/1 ui-monospace, monospace; }
+  #hotbar { display: flex; align-items: center; gap: 14px; }
+  #hotbar > .skill { padding-left: 14px; border-left: 1px solid #35465b; }
   .tag.self { z-index: 3; }
   .skill { position: relative; display: flex; gap: 3px; align-items: center; height: 14px; color: #ffcd80; }
   .skill::after { content: ""; position: absolute; inset: auto 0 -2px; height: 2px; background: currentColor;
     transform: scaleX(var(--charge)); transform-origin: left; }
-  .skill:not(.cooling)::after, .skill:not(.cooling) span, #missile.reloading #rounds, #missile:not(.reloading) span { display: none; }
+  .skill:not(.cooling)::after, #missile.reloading #rounds, #missile:not(.reloading) span { display: none; }
+  #missile span::before { content: "Reload "; }
   #ammo { display: flex; gap: 2px; }
   #ammo i { width: 5px; height: 10px; background: #404b5c; border-radius: 4px 4px 1px 1px; }
   #ammo .loaded { background: currentColor; box-shadow: 0 0 4px #ffcd8055; }
@@ -108,7 +108,7 @@
   #hotbar svg { position: static; width: 14px; height: 14px; fill: currentColor; filter: none; }
   #hotbar .cooling svg { opacity: .55; }
   #shieldStatus { color: #75f6ff; }
-  .tag:not(.shielded) #shieldStatus { display: none; }
+  #shieldStatus[hidden] { display: none; }
   #combat { position: fixed; right: 20px; top: 78px; text-align: right; z-index: 6; color: #cad5e4; }
   #combat div { background: #080e19ed; border-radius: 5px; padding: 7px 10px; margin: 0 0 4px auto;
     width: fit-content; font: 12px system-ui; box-shadow: 0 2px 6px #0005; }
@@ -132,18 +132,10 @@
     #combat div, #combat b { font-size: 10px; }
     #combat div:nth-child(n+3) { display:none; }
   }
-  .tag.shielded .health { box-shadow: 0 0 .5cqw #58efff; }
-  .tag.shielded::before { content: ""; position: absolute; inset: -2.25cqw; border: 2px solid #75f6ff;
-    border-radius: 50%; box-shadow: inset 0 0 1cqw #27c9ffa6, 0 0 .6cqw #27c9ff88; }
-  #pickupStatus, .pickupTip { position: absolute; width: max-content; white-space: nowrap;
-    background: #08111df5; border: 1px solid #647992; color: #f1f6ff; padding: 4px 7px;
-    border-radius: 6px; font: bold 11px/1.2 ui-monospace, monospace; box-shadow: 0 2px 6px #0006; }
-  #pickupStatus { top: calc(100% + 3px); left: 50%; transform: translateX(-50%); }
+  .tag.shielded .health { box-shadow: 0 0 0 1px #75f6ff; }
+  #pickupStatus { display: block; margin-bottom: 6px; color: #d5e1ef; font-weight: bold; }
   #pickupStatus:empty { display: none; }
-  .pickupTip { z-index: 2; transform: translate(-50%,calc(-100% - 1.4cqw)); }
-  .tag.boosting .playerName { color: #081610; background: #a5ffd0; box-shadow: 0 0 16px #75ffc0; }
-
-  #hint { font: 650 16px system-ui; margin-bottom: 6px; }
+  #hint { font: 650 14px system-ui; }
   #feed { bottom: 18px; left: 24px; color: var(--dim); line-height: 1.65; max-width: 26vw; }
   #feed div { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   #feed div:not(:last-child) { opacity: .9; }
@@ -192,12 +184,6 @@
     background: #090c12ed; padding: 3px 5px; border-radius: 4px; }
   .tag.bot .playerName { font-size: 10px; line-height: 12px; padding: 2px 4px; }
   .tag.self .playerName { border: 1px solid currentColor; }
-  .reloadTimer { position: relative;
-    background: #291c10f5; border-radius: 4px; overflow: hidden; color: #ffce81;
-    font: bold 11px ui-monospace, monospace; white-space: nowrap; padding: 3px 6px 5px; }
-  .reloadTimer::after { content: ""; position: absolute; inset: auto 0 0; height: 2px;
-    background: currentColor; transform-origin: left; transform: scaleX(var(--progress)); }
-  .tag.below .reloadTimer { order: 1; }
   .burst { z-index: 6; pointer-events: none; --heat: #ffab48; --radius: 1.05cqw; }
   .burst.wreck { --radius: 3.3cqw; --heat: #ff762b; }
   .burst.reflection { --heat: #cd92ff; --radius: 1.6cqw; }
@@ -248,7 +234,8 @@
   }
   @media(max-width: 760px) {
     #field { top: calc(50% - 16px); }
-    #hint { font-size: 14px; }
+    #playerHud, #hotbar { gap: 8px; font-size: 11px; }
+    #hotbar > .skill { padding-left: 8px; }
     #rules { font-size: clamp(9px, 2.7vw, 12px); white-space: normal; width: 94vw; }
     #identity { max-width: 46vw; font-size: 10px; }
     header { left: 10px; top: 14px; }
@@ -379,8 +366,10 @@
   </table>
 </div>
 <div class="game" id="notice" role="status"></div>
-<footer class="game"><div id="hint"></div><div id="rules"></div>
-</footer>
+<footer class="game">
+<span id="pickupStatus" role="status"></span>
+<div id="playerHud">
+<div id="hint"></div>
 <div id="hotbar" role="group" aria-label="Ammo and abilities" hidden>
   <div class="skill" id="missile" aria-label="Missile ammo and reload">
     <div id="ammo"><i></i><i></i><i></i></div><strong id="rounds">3/3</strong><span></span>
@@ -388,9 +377,11 @@
   <div class="skill" id="boost" aria-label="Boost">
     <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M11 2H21L14 10H20L5 23 10 14H4Z"/></svg><span></span>
   </div>
-  <span id="pickupStatus" role="status"></span>
-  <svg id="shieldStatus" viewBox="0 0 24 24" role="img" aria-label="Shield active"><path d="M12 1 22 5V11Q22 18 12 23Q2 18 2 11V5Z"/></svg>
+  <svg hidden id="shieldStatus" viewBox="0 0 24 24" role="img" aria-label="Shield active"><path d="M12 1 22 5V11Q22 18 12 23Q2 18 2 11V5Z"/></svg>
 </div>
+</div>
+<div id="rules"></div>
+</footer>
 <script type="module" src="/src/client/main.ts"></script>
 </body>
 </html>

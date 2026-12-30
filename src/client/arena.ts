@@ -24,6 +24,41 @@ function layer(name: string) {
 }
 
 const world = createScene(get("field"));
+const plates = new Set<{ tag: HTMLElement; plate: HTMLElement; center: Point; local: boolean }>();
+
+function layoutNameplates() {
+  const field = get("field");
+  const width = field.clientWidth, height = field.clientHeight;
+  const gap = width * .0225;
+  // Measure together, then place the local label first and resolve nearby pairs.
+  const tanks = [...plates].filter(p => !p.tag.hidden).map(({ tag, plate, center, local }) => {
+    const point = project(center);
+    const w = plate.offsetWidth, h = plate.offsetHeight;
+    const x = point.x * width, y = point.y * height;
+    return { tag, local, x, y, w, h, left: Math.max(3, Math.min(width - w - 3, x - w / 2)) };
+  }).sort((a, b) => Number(b.local) - Number(a.local) || a.y - b.y);
+  const occupied = tanks.map(t => ({ left: t.x - gap, right: t.x + gap, top: t.y - gap, bottom: t.y + gap }));
+  for (const t of tanks) {
+    const right = t.left + t.w;
+    const above = t.y - gap - t.h, below = t.y + gap;
+    function penalty(top: number) {
+      let score = top < 0 || top + t.h > height ? 10000 : 0;
+      for (const r of occupied) {
+        const dx = Math.min(right, r.right) - Math.max(t.left, r.left);
+        const dy = Math.min(top + t.h, r.bottom) - Math.max(top, r.top);
+        if (dx > 0 && dy > 0) score += dx * dy;
+      }
+      return score;
+    }
+    // A small bias toward the previous side prevents flicker at close range.
+    const wasBelow = t.tag.classList.contains("below");
+    const flip = penalty(above) > penalty(below) + (wasBelow ? 10 : 100);
+    t.tag.classList.toggle("below", flip);
+    const top = flip ? below : above;
+    occupied.push({ left: t.left, right, top, bottom: top + t.h });
+  }
+}
+
 export function drawScene(me: Player | undefined, returns: number[], now: number, over: boolean, pointer?: Point) {
   // Resolve lighting for new pads and player changes before their first visible frame.
   if (me) paintPads(me, returns, now, over, pointer);
@@ -36,6 +71,7 @@ export function drawScene(me: Player | undefined, returns: number[], now: number
     }
     group.scale.y = Math.max(.2, (distance - 39) / 25);
   }
+  layoutNameplates();
   world.draw();
 }
 
@@ -92,7 +128,6 @@ const { pads, sync: renderPacks } = pickupPlatforms(world.scene);
 export { renderPacks };
 
 const nearby = get("pickupStatus");
-const hover = layer("pickupTip");
 function distance(a: Point, b: Point) {
   return Math.hypot((a.x - b.x) * arenaWidth, (a.y - b.y) * arenaHeight);
 }
@@ -101,7 +136,7 @@ function paintPads(me: Player, returns: number[], now: number, over: boolean, po
   const playing = !over && !me.dead && !me.spectating;
   let closest = 76;
   let message = "";
-  let hovered: Point | undefined;
+  let hovered = "";
   for (const { point, model, bolt } of pads) {
     model.group.visible = !over && (bolt === undefined || !(returns[bolt] > now));
     if (!model.group.visible) continue;
@@ -114,15 +149,9 @@ function paintPads(me: Player, returns: number[], now: number, over: boolean, po
       closest = range;
       message = label;
     }
-    if (pointer && distance(pointer, point) < 33) {
-      hovered = point;
-      write(hover, label);
-    }
+    if (pointer && distance(pointer, point) < 33) hovered = label;
   }
-  write(nearby, message);
-  // Keep the aiming area clear when the tank's own status is already explaining the pad.
-  hover.hidden = !hovered || !!message;
-  if (!hover.hidden && hovered) place(hover, hovered);
+  write(nearby, message || hovered);
 }
 
 function countdown(ms: number) {
@@ -142,6 +171,7 @@ function paintSlot(id: string, remaining: number, duration: number, active = fal
 export function paintHotbar(me: Player, now: number, over: boolean) {
   hotbar.hidden = over || !!me.spectating || !!me.dead;
   if (hotbar.hidden) return;
+  get("shieldStatus").toggleAttribute("hidden", !me.shield);
   const ammo = ammoAt(me, now);
   const reload = (me.reloadUntil ?? 0) - now;
   const delay = (me.ready ?? 0) - now;
@@ -209,10 +239,7 @@ export function avatar(player: Player, local = false) {
   health.className = "health";
   const segments = Array.from({ length: maxHp }, () => document.createElement("i"));
   health.append(...segments);
-  const timer = document.createElement("div");
-  timer.className = "reloadTimer";
-  timer.hidden = true;
-  plate.append(timer, name, health);
+  plate.append(name, health);
   tag.append(plate);
   const guide = local ? document.createElement("div") : undefined;
   if (guide) {
@@ -220,10 +247,9 @@ export function avatar(player: Player, local = false) {
     tag.prepend(guide);
   }
   const cursor = createTank(local, tag, world);
-  if (local) {
-    tag.classList.add("self");
-    tag.append(hotbar);
-  }
+  const label = { tag, plate, center: cursor.center, local };
+  plates.add(label);
+  if (local) tag.classList.add("self");
   let lastTeam: Team | undefined;
   let shownAngle = player.heading ?? 0;
   let lastAim = 0;
@@ -247,7 +273,7 @@ export function avatar(player: Player, local = false) {
       guide.style.width = guideLength(origin, shownAngle, map) * screen.scale / span * 100 + "cqw";
     },
     move: cursor.move,
-    paint(now: number, live: boolean) {
+    paint(live: boolean) {
       const p = this.player;
       if (guide) guide.hidden = !live;
       if (p.spectating) return;
@@ -256,22 +282,16 @@ export function avatar(player: Player, local = false) {
         tag.dataset.team = String(p.team);
         cursor.team(p.team);
       }
-      tag.classList.toggle("boosting", boosting(p, now));
       tag.classList.toggle("shielded", !!p.shield);
-      const remaining = (p.reloadUntil ?? 0) - now;
-      timer.hidden = local || !live || remaining <= 0;
-      if (!timer.hidden) {
-        write(timer, "RELOAD " + countdown(remaining));
-        timer.style.setProperty("--progress", String(Math.max(0, 1 - remaining / reloadTime)));
-      }
       if (health.dataset.hp !== String(p.hp)) {
         health.dataset.hp = String(p.hp);
         health.setAttribute("aria-label", p.hp + " of " + maxHp + " HP");
         segments.forEach((segment, i) => segment.classList.toggle("filled", i < p.hp));
       }
-      write(name, p.name + (p.bot ? " · BOT" : ""));
+      write(name, p.name);
     },
     remove() {
+      plates.delete(label);
       tag.remove();
       cursor.remove();
     }
