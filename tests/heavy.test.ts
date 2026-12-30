@@ -8,7 +8,7 @@ function tank(id: string, team: Team, x: number, y = 400): Player {
 }
 
 test("the center pad grants one heavy shot, never stacks and resets on rematch", () => {
-  const a = tank("a", 0, 640), b = tank("b", 1, 640);
+  const a = tank("a", 0, arenaWidth / 2, arenaHeight / 2), b = tank("b", 1, arenaWidth / 2, arenaHeight / 2);
   const returns = pickups.map(() => 0);
   assert.ok(collect(a, a, returns, 100));
   assert.equal(a.heavy, true);

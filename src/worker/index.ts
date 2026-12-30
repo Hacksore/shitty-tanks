@@ -1,7 +1,7 @@
 export { PromptInbox } from "./inbox";
 import { randomName } from "./names";
 import { DurableObject } from "cloudflare:workers";
-import { generateMap, statsFor, PowerUps, advance, collect, simulate, fire, reload, advanceBot, finish, smallerTeam, start } from "./game";
+import { openLane, nextGate, generateMap, statsFor, PowerUps, advance, collect, simulate, fire, reload, advanceBot, finish, smallerTeam, start } from "./game";
 import { botModes, type BotMode, arenaWidth, arenaHeight, tankRadius, spawnInset, spawnRows, maps, canFire, magazineSize, maxHp, type Missile, boosting, teamSize, roundTime, type Team, pickups, type Play, type Point, capacity, roomPattern, tick, type Player, type Update } from "../protocol";
 
 export default {
@@ -142,10 +142,15 @@ export class Room extends DurableObject {
   private schedule() {
     if (this.timer !== undefined) clearTimeout(this.timer);
     if (!this.match.ends) return;
+    const lane = this.match.phase === "live" ? nextGate(this.match.map) : undefined;
+    const deadline = lane ? this.match.ends - roundTime + lane.opensAt : this.match.ends;
     this.timer = setTimeout(() => {
       if (this.match.phase === "over") return this.restart();
-      this.endRound();
-    }, Math.max(0, this.match.ends - Date.now()));
+      if (!lane || Date.now() >= this.match.ends) return this.endRound();
+      openLane(this.match.map, lane.y);
+      this.sync();
+      this.schedule();
+    }, Math.max(0, deadline - Date.now()));
   }
 
   private endRound() {

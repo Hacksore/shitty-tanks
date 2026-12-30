@@ -70,20 +70,26 @@ export type Update =
   | { type: "full" };
 
 // Use one logical arena for all viewport sizes.
-export const arenaWidth = 1280, arenaHeight = 800;
+export const arenaWidth = 1920, arenaHeight = 1280;
+// The six water cutouts leave exactly twice the original 1280 × 800 deck area.
+export const cornerWidth = 320, cornerDepth = 200, bayWidth = 480, bayDepth = 160;
+export const gateLanes = [
+  { y: 320, name: "North", opensAt: 30_000 },
+  { y: 960, name: "South", opensAt: 60_000 },
+];
 export const maps = [
-  { name: "Foundry", theme: "steel", pairs: 6 },
-  { name: "Glacier Pass", theme: "ice", pairs: 5 },
-  { name: "Sun Temple", theme: "sand", pairs: 7 },
-  { name: "Neon Circuit", theme: "neon", pairs: 6 },
+  { name: "Foundry", theme: "steel", pairs: 11 },
+  { name: "Glacier Pass", theme: "ice", pairs: 10 },
+  { name: "Sun Temple", theme: "sand", pairs: 12 },
+  { name: "Neon Circuit", theme: "neon", pairs: 11 },
 ];
 export type Block = Point & {
-  width: number; height: number; kind: "crate" | "reinforced" | "stone" | "reflector" | "bastion"; hp: number | null;
+  width: number; height: number; kind: "crate" | "reinforced" | "stone" | "reflector" | "bastion" | "edge" | "gate"; hp: number | null;
 };
 export type Battlefield = { index: number; walls: Block[] };
-export const durability = { crate: 3, reinforced: 5, stone: null, reflector: null, bastion: null };
+export const durability = { crate: 3, reinforced: 5, stone: null, reflector: null, bastion: null, edge: null, gate: 4 };
 export const spawnInset = 104;
-export const spawnRows = [.5, .31, .69, .12, .88];
+export const spawnRows = [.5, .375, .625, .25, .75];
 
 function expanded(blocks: Block[], padding: number) {
   return blocks.map(block => ({
@@ -122,12 +128,24 @@ export function obstruction(p: Point, dx: number, dy: number, bounds: Bounds) {
   return nearest;
 }
 
-export function guideLength(p: Point, angle: number, map: Battlefield) {
+function guideSegment(p: Point, angle: number, map: Battlefield) {
   const dx = Math.cos(angle) / arenaWidth, dy = Math.sin(angle) / arenaHeight;
   const edge = Math.min(dx ? ((dx > 0 ? 1 : 0) - p.x) / dx : Infinity,
     dy ? ((dy > 0 ? 1 : 0) - p.y) / dy : Infinity);
   const hit = obstruction(p, dx * edge, dy * edge, geometry(map).missileWalls);
-  return edge * (hit?.at ?? 1);
+  const length = edge * (hit?.at ?? 1);
+  return { length, hit, end: { x: p.x + dx * length, y: p.y + dy * length } };
+}
+
+export function guideLength(p: Point, angle: number, map: Battlefield) {
+  return guideSegment(p, angle, map).length;
+}
+
+export function aimPath(p: Point, angle: number, map: Battlefield) {
+  const { length, hit, end } = guideSegment(p, angle, map);
+  if (hit?.wall.block.kind !== "reflector") return { length };
+  const reflected = hit.vertical ? Math.PI - angle : -angle;
+  return { length, bounce: { angle: reflected, length: guideLength(end, reflected, map) } };
 }
 
 export function heading(from: Point, to: Point) {

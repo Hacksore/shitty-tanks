@@ -1,6 +1,6 @@
 import { createScene, pickupPlatforms } from "./scene";
-import { direction, project, span, tilt } from "./projection";
-import { blastRadius, maxHp, canCollect, ammoAt, magazineSize, reloadTime, arenaWidth, arenaHeight, maps, type Battlefield, type Point, heading, guideLength, type Play, cooldown, type Missile, boosting, rechargeTime, teams, type Match, type Player, type Team } from "../protocol";
+import { direction, project, span, tilt, rise, fireHeight } from "./projection";
+import { blastRadius, maxHp, canCollect, ammoAt, magazineSize, reloadTime, arenaWidth, arenaHeight, maps, type Battlefield, type Point, heading, aimPath, gateLanes, roundTime, type Play, cooldown, type Missile, boosting, rechargeTime, teams, type Match, type Player, type Team } from "../protocol";
 import { createTank } from "./cursor";
 
 export const get = (id: string) => document.getElementById(id)!;
@@ -23,6 +23,7 @@ function layer(name: string) {
   return node;
 }
 
+let terrain: Battlefield | undefined;
 const world = createScene(get("field"));
 const plates = new Set<{ tag: HTMLElement; plate: HTMLElement; center: Point; local: boolean }>();
 
@@ -89,6 +90,7 @@ export function renderMap(map: Battlefield, reset: boolean) {
     get("combat").replaceChildren();
     get("incoming").textContent = "";
   }
+  terrain = map;
   world.map(map, reset);
 }
 
@@ -152,7 +154,19 @@ function paintPads(me: Player, returns: number[], now: number, over: boolean, po
     }
     if (pointer && distance(pointer, point) < 33) hovered = label;
   }
-  write(nearby, message || hovered);
+  if (pointer && !over && terrain) {
+    for (const wall of terrain.walls) {
+      if (wall.kind !== "reflector" && wall.kind !== "gate") continue;
+      const x = pointer.x * arenaWidth - wall.x;
+      const z = pointer.y * arenaHeight - wall.y;
+      const offset = ((wall.kind === "gate" ? 54 : 32) - fireHeight) * rise / tilt / Math.SQRT2;
+      if (wall.hp !== 0 && x >= -6 && x <= wall.width + offset + 6 && z >= -offset-6 && z <= wall.height+6) {
+        hovered = wall.kind === "reflector" ? "Reflector · Missiles bounce along the purple line" :
+          `Blast gate · ${wall.hp} hit${wall.hp === 1 ? "" : "s"} to open both gates in this lane`;
+      }
+    }
+  }
+  write(nearby, hovered || message);
 }
 
 function countdown(ms: number) {
@@ -262,7 +276,10 @@ export function avatar(player: Player, local = false) {
   plate.append(name, health);
   tag.append(plate);
   const guide = local ? document.createElement("div") : undefined;
-  if (guide) {
+  const bounce = local ? document.createElement("div") : undefined;
+  if (guide && bounce) {
+    bounce.className = "aimGuide bank";
+    tag.prepend(bounce);
     guide.className = "aimGuide";
     tag.prepend(guide);
   }
@@ -287,15 +304,24 @@ export function avatar(player: Player, local = false) {
       shownAngle += Math.atan2(Math.sin(delta), Math.cos(delta)) * weight;
       lastAim = now;
       cursor.aim(shownAngle);
-      if (!guide) return;
+      if (!guide || !bounce) return;
+      const path = aimPath(origin, shownAngle, map);
       const screen = direction(shownAngle);
       guide.style.transform = `rotate(${screen.angle}rad)`;
-      guide.style.width = guideLength(origin, shownAngle, map) * screen.scale / span * 100 + "cqw";
+      const length = path.length * screen.scale / span * 100;
+      guide.style.width = length + "cqw";
+      bounce.hidden = !path.bounce;
+      if (path.bounce) {
+        const bank = direction(path.bounce.angle);
+        bounce.style.transform = `rotate(${screen.angle}rad) translateX(${length}cqw) rotate(${bank.angle-screen.angle}rad)`;
+        bounce.style.width = path.bounce.length * bank.scale / span * 100 + "cqw";
+      }
     },
     move: cursor.move,
     paint(live: boolean) {
       const p = this.player;
       if (guide) guide.hidden = !live;
+      if (bounce && !live) bounce.hidden = true;
       if (p.spectating) return;
       if (p.team !== lastTeam) {
         lastTeam = p.team;
@@ -324,6 +350,13 @@ export function scoreboard(match: Match, me: Player, now: number) {
   const over = phase === "over";
   const winner = alive[0] === alive[1] ? "Draw" : teams[alive[0] > alive[1] ? 0 : 1] + " wins";
   write(get("clock"), Math.floor(secs / 60) + ":" + String(secs % 60).padStart(2, "0"));
+  const warning = gateLanes.find(lane => {
+    const remaining = ends - roundTime + lane.opensAt - now;
+    return !over && remaining > 0 && remaining <= 5000 && match.map.walls.some(w =>
+      w.kind === "gate" && w.hp && w.y + w.height/2 === lane.y);
+  });
+  write(get("mapName"), warning ? `${warning.name} gates open in ${Math.ceil((ends-roundTime+warning.opensAt-now)/1000)}s` : maps[match.map.index].name);
+  get("mapName").classList.toggle("warning", !!warning);
   write(get("mode"), over ? "Rematch" : "Alive");
   write(get("volt"), String(alive[0]));
   write(get("ember"), String(alive[1]));

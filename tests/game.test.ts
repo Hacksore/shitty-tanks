@@ -85,7 +85,7 @@ test("lane walls stop a burst and allow sliding", () => {
 });
 
 test("three separate hits eliminate a tank, ignoring allies and enforcing reload", () => {
-  const a = player("a", 0), b = player("b", 1, .54), ally = player("c", 0, .51);
+  const a = player("a", 0), b = player("b", 1, .5 + 51.2 / arenaWidth), ally = player("c", 0, .51);
   const roster = [a, ally, b];
   const match = start(roster, 0);
   for (let i = 0; i < 3; i++) {
@@ -94,7 +94,7 @@ test("three separate hits eliminate a tank, ignoring allies and enforcing reload
     assert.equal(fire(a, 4, now + cooldown - 1), undefined);
     const plays = simulate(match, roster, new Map(), shots, now);
     if (shots.length) plays.push(...simulate(match, roster, new Map(), shots, now + tick));
-    assert.ok(Math.abs((b.x - .54) * arenaWidth - Math.min(i + 1, 2) * 14) < 1e-6);
+    assert.ok(Math.abs((b.x - .5) * arenaWidth - 51.2 - Math.min(i + 1, 2) * 14) < 1e-6);
     assert.equal(plays[0].target, b.id);
     assert.equal(!!plays[0].teamWipe, i === 2);
     assert.equal(shots.length, 0);
@@ -174,7 +174,7 @@ test("shields block exactly one missile, never stack and reset on rematch", () =
   assert.equal(tank.hp, 3);
   assert.equal(takeShield(1), false);
   assert.equal(packs.active.length, 3);
-  enemy.x = tank.x + .04;
+  enemy.x = tank.x + 51.2 / arenaWidth;
   enemy.y = tank.y;
   enemy.aim = Math.PI;
   const shot = fire(enemy, 1, 100)!;
@@ -265,6 +265,7 @@ test("crate, reinforced and permanent cover share damage with the guide and move
     const block = {kind, hp, x: 400, y: 368, width: 64, height: 64};
     const map = {index: 0, walls: [block]};
     const a = player("a", 0, 372 / arenaWidth), b = player("b", 1, .9);
+    a.y = b.y = 400 / arenaHeight;
     const match = start([a,b], 0, map);
     for (let i = 0; i < (hp ?? 8); i++) {
       const now = i * 2100;
@@ -343,6 +344,8 @@ test("horizontal reflectors reverse vertical shots and trapped shots expire", ()
   const map: Battlefield = {index: 0, walls: [296, 440].map(y =>
     ({kind: "reflector", x: 608, y, width: 64, height: 64, hp: null}))};
   const a = player("a", 0), b = player("b", 1, .9);
+  a.x = 640 / arenaWidth;
+  a.y = 400 / arenaHeight;
   const match = start([a,b], 0, map);
   a.aim = Math.PI / 2;
   const shots = [fire(a, 1, 0)!];
@@ -367,8 +370,8 @@ test("boosts stop at allied and enemy hulls, then allow sliding and reversing", 
     const roster = [a, b];
     advance(a, keys.KeyD, 0, true, undefined, roster);
     for (let t = tick; t < burstTime; t += tick) advance(a, 0, t, false, undefined, roster);
-    assert.equal(a.x * arenaWidth, 250 - 2 * tankRadius);
-    assert.equal(b.x * arenaWidth, 250);
+    assert.ok(Math.abs(a.x * arenaWidth - (250 - 2 * tankRadius)) < 1e-8);
+    assert.equal(b.x, 250 / arenaWidth);
     assert.ok(advance(a, keys.KeyD | keys.KeyS, burstTime, false, undefined, roster));
     assert.ok(a.y > b.y);
     assert.ok(advance(a, keys.KeyA, burstTime + tick, false, undefined, roster));

@@ -1,5 +1,5 @@
 import { nextWaypoint } from "./pathfinding.ts";
-import { blastRadius, heavyRespawn, canCollect, geometry, spawnInset, spawnRows, durability, type Battlefield, type Block, ammoAt, canFire, magazineSize, reloadTime, maps, obstruction, maxHp, tankRadius, type Missile, type Pack, boosting, burstTime, rechargeTime, pickups, pickupTime, arenaWidth, arenaHeight, heading, keys, speed, tick, cooldown, roundTime, type Point, type Match, type Player, type Play, type Team } from "../protocol.ts";
+import { cornerWidth, cornerDepth, bayDepth, bayWidth, gateLanes, blastRadius, heavyRespawn, canCollect, geometry, spawnInset, spawnRows, durability, type Battlefield, type Block, ammoAt, canFire, magazineSize, reloadTime, maps, obstruction, maxHp, tankRadius, type Missile, type Pack, boosting, burstTime, rechargeTime, pickups, pickupTime, arenaWidth, arenaHeight, heading, keys, speed, tick, cooldown, roundTime, type Point, type Match, type Player, type Play, type Team } from "../protocol.ts";
 
 const empty: Battlefield = { index: 0, walls: [] };
 
@@ -12,8 +12,22 @@ export function generateMap(index: number, random = Math.random): Battlefield {
       y: row * arenaHeight - 44, width: 48, height: 88 };
     walls.push(wall, { ...wall, x: arenaWidth - wall.x - wall.width });
   }
+  for (const bottom of [false, true]) {
+    const y = bottom ? arenaHeight - cornerDepth : 0;
+    for (const x of [0, arenaWidth - cornerWidth]) {
+      walls.push({ kind: "edge", hp: null, x, y, width: cornerWidth, height: cornerDepth });
+    }
+    walls.push({ kind: "edge", hp: null, x: (arenaWidth - bayWidth) / 2,
+      y: bottom ? arenaHeight - bayDepth : 0, width: bayWidth, height: bayDepth });
+  }
+  for (const lane of gateLanes) {
+    for (const x of [676, arenaWidth - 676 - 72]) {
+      walls.push({ kind: "gate", hp: durability.gate, x, y: lane.y - 64, width: 72, height: 128 });
+    }
+  }
   const theme = maps[index];
-  const kinds = ["reflector", "crate", "reinforced", "stone", "crate", "crate", "reinforced"] as const;
+  const kinds = ["reflector", "crate", "reinforced", "stone", "crate", "crate",
+    "reinforced", "stone", "crate", "reinforced", "crate", "stone"] as const;
   for (const kind of kinds.slice(0, theme.pairs)) {
     for (let attempt = 0; attempt < 100; attempt++) {
       const size = kind === "stone" ? 76 : 64;
@@ -21,6 +35,9 @@ export function generateMap(index: number, random = Math.random): Battlefield {
       const height = kind === "reinforced" && theme.theme === "ice" ? 128 : size;
       const x = Math.round(265 + random() * (arenaWidth / 2 - 301 - width));
       const y = Math.round(58 + random() * (arenaHeight - 116 - height));
+      // Keep the span between paired gates usable when the lane opens.
+      if (x + width > 610 && gateLanes.some(lane => Math.abs(y + height / 2 - lane.y) < height / 2 + 70)) continue;
+      if (x + width > arenaWidth / 2 - 125 && Math.abs(y + height / 2 - arenaHeight / 2) < height / 2 + 125) continue;
       if (pickups.some(p => Math.abs(p.x * arenaWidth - x - width / 2) < width / 2 + 48 &&
           Math.abs(p.y * arenaHeight - y - height / 2) < height / 2 + 48)) continue;
       // On the opening theme every exit lane can be opened by shooting crates.
@@ -34,6 +51,17 @@ export function generateMap(index: number, random = Math.random): Battlefield {
     }
   }
   return { index, walls };
+}
+
+// Lane gates share a release. Opening one never adds obstacles under a tank.
+export function openLane(map: Battlefield, y: number) {
+  for (const wall of map.walls) {
+    if (wall.kind === "gate" && wall.y + wall.height / 2 === y) wall.hp = 0;
+  }
+}
+
+export function nextGate(map: Battlefield) {
+  return gateLanes.find(lane => map.walls.some(w => w.kind === "gate" && w.hp && w.y + w.height / 2 === lane.y));
 }
 
 export function advance(p: Player, held: number, now = Date.now(), boost = false, map: Battlefield = empty, roster: Player[] = []) {
@@ -391,7 +419,12 @@ export function simulate(match: Match, players: Player[], previous: Map<Player, 
         teamWipe: victim.dead && match.alive[victim.team] === 0 });
     }
     // Cover still protects the far side on the shot that destroys it.
-    if (!target && cover && cover.wall.block.hp !== null) cover.wall.block.hp--;
+    if (!target && cover) {
+      const block = cover.wall.block;
+      if (block.hp !== null && --block.hp === 0 && block.kind === "gate") {
+        openLane(match.map, block.y + block.height / 2);
+      }
+    }
   }
   // Resolve the whole volley against the same movement paths before applying recoil.
   for (const [tank, push] of pushes) {

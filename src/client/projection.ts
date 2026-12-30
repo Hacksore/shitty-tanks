@@ -1,7 +1,7 @@
 import { arenaWidth, arenaHeight, keys, type Point } from "../protocol.ts";
 
 // Camera looks from (-X, +Y, +Z). Ground coordinates use X and Z.
-export const span = 1536;
+export const span = 2100;
 export const tilt = 1 / Math.sqrt(3);
 export const rise = Math.sqrt(1 - tilt * tilt);
 export const fireHeight = 15;

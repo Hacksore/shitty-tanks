@@ -1,7 +1,7 @@
 import { unproject, worldKeys } from "./projection";
 import type { Effect } from "./sound";
 import { drawScene, announceDeath, leaderboard, avatar, renderPacks, renderMissiles, renderMap, impactEffect, paintHotbar, get, log, scoreboard, write } from "./arena";
-import { maps, botModes, type Decision, canFire, heading, type Point, capacity, teamSize, roomPattern, tick, type Match, type Player, keys, teams, type Update } from "../protocol";
+import { maps, gateLanes, botModes, type Decision, canFire, heading, type Point, capacity, teamSize, roomPattern, tick, type Match, type Player, keys, teams, type Update } from "../protocol";
 
 // Audio is optional. Start networking even if the sound module fails to load.
 const soundButton = document.querySelector<HTMLButtonElement>("#sound")!;
@@ -231,6 +231,14 @@ function updateRoom(update: Update) {
         if (newRound) play("start");
         else if (volt === ember || local?.player.spectating) play("draw", .8, .22);
         else play(local?.player.team === (volt > ember ? 0 : 1) ? "win" : "loss", .85, .22);
+      }
+      if (!newRound) {
+        const opened = update.match.map.walls.find((w,i) => w.kind === "gate" && w.hp === 0 && match.map.walls[i]?.hp);
+        if (opened) {
+          const lane = gateLanes.find(l => l.y === opened.y + opened.height/2);
+          if (lane) flash(lane.name + " gates down · Route open");
+          play("blast", .65);
+        }
       }
       renderMap(update.match.map, newRound);
       match = update.match;

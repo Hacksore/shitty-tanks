@@ -33,7 +33,7 @@ test("A* backs out of a U-shaped dead end to reach the far side", () => {
 
 test("a tank fits through a 44px passage but cannot cut through a 36px gap", () => {
   const corridor = (gap: number) => ({ index: 0, walls: [
-    wall(400, 0, 120, 300), wall(400, 300 + gap, 120, 500 - gap),
+    wall(400, 0, 120, 300), wall(400, 300 + gap, 120, arenaHeight - 300 - gap),
   ] });
   const bot = at(100, 500), target = at(900, 500);
   assert.equal(nextWaypoint(corridor(36), bot, target), undefined);

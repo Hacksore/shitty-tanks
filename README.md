@@ -97,21 +97,26 @@ kills. A finishing blow against the last opponent takes priority as a team kill.
 Press M or use the Sound button to toggle sound effects. Sound starts after
 your first key press or click. Your browser remembers the setting.
 
-Rounds rotate
-through Foundry, Glacier Pass, Sun Temple and Neon Circuit. The server generates
+The harbor deck has twice the original floor area before cover, with cutaway
+corners and two recessed bays. The striped blast gates open in pairs, north
+after 30 seconds and south after 60. Land four hits on either gate to open
+its lane early. Rain picks up as lanes open.
+
+Rounds rotate through Foundry, Glacier Pass, Sun Temple and Neon Circuit. The server generates
 new mirrored cover each round. Wooden crates crack and break after three hits,
 reinforced blocks take five, and stone blocks are permanent. All players see
-the same damage and can drive or fire through destroyed cover. Your faint dashed aim guide ends at cover or the map edge.
+the same damage and can drive or fire through destroyed cover.
 Your tank and username appear pink-purple on Volt and orange on Ember.
 Damaging shots push tanks back slightly. Only your own tank’s destruction
 shakes your view. Reduced motion disables shake and flying debris.
 
 Move diagonally into a wall to slide along it. Boosts stop at walls.
-Purple reflector blocks bounce missiles off the face they hit. Bank shots keep
+Purple reflector blocks bounce missiles off the face they hit. Hover over a block
+for a hint. Purple dashes preview the first bounce when aiming. Bank shots keep
 their speed and shooter credit. After six bounces the next impact absorbs the shot.
 
 The server moves tanks at 132 arena units per second at 20 Hz. It checks
-missiles against moving tanks and cover in a shared 1280 × 800 arena.
+missiles against moving tanks and cover in a shared 1920 × 1280 arena.
 
 Invite copies the room link. Choose Volt, Ember, or Spectate with the room
 controls, or use `?role=volt`, `?role=ember` or `?role=spectate`. Automatic

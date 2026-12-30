@@ -1,3 +1,4 @@
+import { harbor } from "./harbor.ts";
 import * as T from "three";
 import { arenaWidth as width, arenaHeight as depth, durability, pickups, type Pack, type PickupKind, type Point, type Battlefield, type Block } from "../protocol.ts";
 import { span, tilt } from "./projection.ts";
@@ -30,82 +31,13 @@ function part(parent: T.Object3D, material: T.Material, x: number, y: number, z:
   return mesh;
 }
 
-function surface() {
-  const canvas = document.createElement("canvas");
-  canvas.width = width * 2;
-  canvas.height = depth * 2;
-  const ctx = canvas.getContext("2d")!;
-  ctx.scale(2, 2);
-  const texture = new T.CanvasTexture(canvas);
-  texture.colorSpace = T.SRGBColorSpace;
-  texture.anisotropy = 4;
-  const floor = new T.Mesh(new T.PlaneGeometry(width, depth), new T.MeshLambertMaterial({ map: texture }));
-  floor.rotation.x = -Math.PI / 2;
-  floor.receiveShadow = true;
-
-  function draw(index: number) {
-    const [base, trim] = palettes[index];
-    ctx.fillStyle = base;
-    ctx.fillRect(0, 0, width, depth);
-    for (let x = 0; x < width; x += 80) {
-      for (let y = 0; y < depth; y += 80) {
-        ctx.fillStyle = ((x + y) / 80) % 2 ? "#ffffff06" : "#00000008";
-        ctx.fillRect(x, y, 80, 80);
-        ctx.strokeStyle = "#00000040";
-        ctx.strokeRect(x, y, 80, 80);
-        ctx.fillStyle = trim + "66";
-        ctx.fillRect(x - 3, y - 1, 6, 2);
-        ctx.fillRect(x - 1, y - 3, 2, 6);
-      }
-    }
-    ctx.save();
-    ctx.translate(width / 2, depth / 2);
-    ctx.strokeStyle = trim + "77";
-    ctx.lineWidth = 2;
-    ctx.setLineDash([10, 8]);
-    ctx.beginPath();
-    ctx.moveTo(0, -depth / 2);
-    ctx.lineTo(0, depth / 2);
-    ctx.stroke();
-    ctx.setLineDash([]);
-    for (const r of [85, 95]) {
-      ctx.beginPath();
-      ctx.arc(0, 0, r, 0, Math.PI * 2);
-      ctx.stroke();
-    }
-    for (const [i, color] of team.entries()) {
-      ctx.save();
-      ctx.translate(-width / 2, 0);
-      const gradient = ctx.createLinearGradient(0, 0, 205, 0);
-      gradient.addColorStop(0, color + "55");
-      gradient.addColorStop(1, color + "00");
-      ctx.fillStyle = gradient;
-      ctx.fillRect(0, -depth / 2, 205, depth);
-      ctx.fillStyle = color;
-      ctx.fillRect(0, -depth / 2, 6, depth);
-      for (const side of [-1, 1]) {
-        ctx.fillRect(0, side * (depth / 2 - 5), 154, 5);
-        for (let j = 0; j < 6; j++) ctx.fillRect(15 + j * 9, side * 375, 4, 12);
-      }
-      ctx.rotate(-Math.PI / 2);
-      ctx.font = "bold 24px monospace";
-      ctx.textAlign = "center";
-      ctx.fillText(i ? "EMBER BASE" : "VOLT BASE", 0, 40);
-      ctx.restore();
-      ctx.rotate(Math.PI);
-    }
-    ctx.restore();
-    texture.needsUpdate = true;
-  }
-  return { floor, draw };
-}
-
 function obstacle(block: Block, trim: string) {
   const { kind, width: w, height: d, x, y } = block;
   const group = new T.Group();
   group.position.set(x + w / 2 - width / 2, 0, y + d / 2 - depth / 2);
+  if (kind === "edge") return { group, update() {}, animate() {} };
   const crate = kind === "crate";
-  const h = crate ? 24 : kind === "stone" ? 38 : 32;
+  const h = kind === "gate" ? 54 : crate ? 24 : kind === "stone" ? 38 : 32;
   const mirror = kind === "reflector";
   const frame = mirror ? paint("#d4a7ff", false) : paint(crate ? "#e3a35b" : trim);
   const core = paint(mirror ? "#722ece" : crate ? "#884326" : "#35445d");
@@ -128,17 +60,64 @@ function obstacle(block: Block, trim: string) {
     part(group, frame, -w / 2, h / 2, side * (d / 2 - 4), 2, h, 5);
     part(group, frame, side * (w / 2 - 4), h / 2, d / 2, 5, h, 2);
   }
+  if (kind === "gate") {
+    for (const side of [-1,1]) {
+      part(group, paint("#e87525"), 0,h/2,side*(d/2-6),w+6,h+9,14);
+      part(group, paint("#ffdb77",false), 0,h+5,side*(d/2-6),w-8,3,7);
+    }
+    for (let i=-2;i<=2;i++) {
+      part(group,paint("#ffac40",false),0,h+2,i*17,44,2,7).rotation.y = -.4;
+    }
+  }
   if (mirror) {
     part(group, paint("#ffffff", false), 14, h + 2, 10, 17, 2, 5);
     part(group, paint("#ffffff", false), 20, h + 2, 4, 5, 2, 17);
   }
   const scars = Array.from({ length: durability[kind] ?? 0 }, (_, i) =>
     part(group, paint("#20181a"), 0, h + 3.5, (i - 1) * 6, w * .56, 1, 3));
+  const rubble = new T.Group();
+  group.add(rubble);
+  rubble.visible = false;
+  const pieces = group.children.filter(c => c !== rubble);
+  const fragments: T.Mesh[] = [];
+  if (block.hp !== null) {
+    part(rubble, paint("#202937"),0,.3,0,w,.5,d,cylinder);
+    if (kind === "gate") {
+      for (const side of [-1,1]) {
+        part(rubble,paint("#86fbd1",false),0,1,side*(d/2-7),w-8,1,4);
+      }
+    }
+    for (let i=0;i<12;i++) {
+      const angle=i*2.4;
+      const fragment=part(rubble, i%3 ? core : frame, Math.cos(angle)*w*.44,1,
+        Math.sin(angle)*d*.44, 7+i%4*2, 2, 6);
+      fragment.rotation.y=angle;
+      fragments.push(fragment);
+    }
+  }
+  let destroyed = false;
+  let fall = 0;
   return {
     group,
-    update(hp: number | null) {
-      group.visible = hp !== 0;
-      scars.forEach((scar, i) => scar.visible = i < scars.length - (hp ?? 0));
+    update(hp: number | null, reset: boolean) {
+      if (hp === 0 && !destroyed) {
+        destroyed = true;
+        pieces.forEach(piece => piece.visible = false);
+        rubble.visible = true;
+        if (!reset && !matchMedia("(prefers-reduced-motion: reduce)").matches) fall = performance.now();
+      }
+      if (!destroyed) scars.forEach((scar, i) => scar.visible = i < scars.length - (hp ?? 0));
+    },
+    animate(now: number) {
+      if (!fall) return;
+      // Fragments fly outward, settle and remain as traversable wreckage.
+      fragments.forEach((piece, i) => {
+        const t = Math.min(1,(now-fall)/(480+i*22));
+        piece.position.y = 1 + (h + 18 * (i%3)) * 4*t*(1-t);
+        piece.rotation.x = Math.PI * 2 * t;
+        piece.scale.y = 2 + (1-t)*7;
+      });
+      if (now-fall > 760) fall = 0;
     },
   };
 }
@@ -300,15 +279,14 @@ export function createScene(field: HTMLElement) {
   camera.position.set(-1200, 1200, 1200);
   camera.lookAt(0, 0, 0);
   const sun = new T.DirectionalLight(0xfff4e5, 2.25);
-  sun.position.set(-500, 900, -480);
+  sun.position.set(-800, 1450, -780);
   sun.castShadow = true;
   sun.shadow.mapSize.set(2048, 2048);
-  Object.assign(sun.shadow.camera, { left: -800, right: 800, top: 800, bottom: -800, far: 2200 });
+  Object.assign(sun.shadow.camera, { left: -1150, right: 1150, top: 1150, bottom: -1150, far: 3200 });
   sun.shadow.normalBias = .6;
-  const ground = surface();
-  scene.add(sun, new T.HemisphereLight(0xe5f2ff, 0x9288a8, 1.9), ground.floor);
-  part(scene, paint("#101927"), 0, -14, 0, width + 14, 26, depth + 14);
-  part(scene, paint("#495d79"), 0, -5, 0, width + 12, 8, depth + 12);
+  const ground = harbor();
+  let openLanes = 0;
+  scene.add(sun, new T.HemisphereLight(0xe5f2ff, 0x9288a8, 1.9), ground.root);
   const walls: ReturnType<typeof obstacle>[] = [];
   new ResizeObserver(() => {
     renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
@@ -317,7 +295,12 @@ export function createScene(field: HTMLElement) {
   return {
     scene,
     tanks: new Set<T.Group>(),
-    draw() { renderer.render(scene, camera); },
+    draw() {
+      const now = performance.now();
+      ground.animate(now, openLanes);
+      for (const wall of walls) wall.animate(now);
+      renderer.render(scene, camera);
+    },
     map(map: Battlefield, reset: boolean) {
       if (reset) {
         ground.draw(map.index);
@@ -329,7 +312,8 @@ export function createScene(field: HTMLElement) {
           scene.add(wall.group);
         }
       }
-      map.walls.forEach((block, i) => walls[i].update(block.hp));
+      openLanes = map.walls.filter(w => w.kind === "gate" && w.hp === 0).length / 2;
+      map.walls.forEach((block, i) => walls[i].update(block.hp, reset));
     },
   };
 }

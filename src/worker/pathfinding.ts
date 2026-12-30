@@ -36,7 +36,7 @@ function buildGraph(map: Battlefield) {
 type Graph = ReturnType<typeof buildGraph>;
 const graphs = new WeakMap<Battlefield, Graph>();
 
-// A* with straight-line distance as the lower bound. With at most 96 corners,
+// A* with straight-line distance as the lower bound. With a small arena graph,
 // scan the frontier directly. A visible goal completes the cheapest route.
 function search(graph: Graph, start: Point, goal: Point) {
   const open = new Map<Corner, number>();

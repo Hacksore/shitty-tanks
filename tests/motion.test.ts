@@ -37,7 +37,7 @@ test("bots advance on every tick at the previous average pace", () => {
 test("bots go around a divider to reach a rival in the next lane", () => {
   const bot: Player = { id: "b1", bot: true, name: "Bot", team: 0, ammo: 3, hp: 3,
     x: 448 / arenaWidth, y: 220 / arenaHeight, refillAt: 10000 };
-  const rival: Player = { ...bot, id: "1", team: 1, bot: false, y: .5 };
+  const rival: Player = { ...bot, id: "1", team: 1, bot: false, y: 400 / arenaHeight };
   const match = start([bot, rival], 0, {index: 0, walls: [{kind:"stone", hp:null, x:352, y:284, width:192, height:32}]});
   for (let i = 0; i < 80; i++) {
     advanceBot(bot, [bot, rival], i * tick, match.map);
